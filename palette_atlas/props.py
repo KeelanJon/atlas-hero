@@ -11,7 +11,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import atlas
+from . import atlas, variants
 
 
 def _swatch_changed(self, context):
@@ -39,6 +39,15 @@ def _custom_toggled(self, context):
             self.light_color = [float(c) for c in atlas.srgb_to_linear(bright)]
             self.ramp_set = True
     _swatch_changed(self, context)
+
+
+def _variant_changed(self, context):
+    """Clicking a variant in the list switches the whole palette to it."""
+    mat = self.id_data
+    if variants.busy() or not isinstance(mat, bpy.types.Material) or not self.is_atlas:
+        return
+    variants.switch(mat)
+    _redraw_viewports(self, context)
 
 
 def _atlas_changed(self, context):
@@ -95,6 +104,32 @@ class PaletteAtlasSwatch(bpy.types.PropertyGroup):
         update=_swatch_changed,
     )
     ramp_set: BoolProperty(default=False)
+    # Stable id that colour variants use to find this swatch after it is moved. 0 means not given yet.
+    uid: IntProperty(default=0)
+
+
+class PaletteAtlasVariantSwatch(bpy.types.PropertyGroup):
+    """One swatch's colour and surface values in a variant."""
+
+    uid: IntProperty(default=0)
+    color: FloatVectorProperty(subtype="COLOR", size=3, min=0.0, max=1.0, default=(0.8, 0.8, 0.8))
+    roughness: FloatProperty(min=0.0, max=1.0, default=0.6)
+    metallic: FloatProperty(min=0.0, max=1.0, default=0.0)
+    emission: FloatProperty(min=0.0, max=1.0, default=0.0)
+    alpha: FloatProperty(min=0.0, max=1.0, default=1.0)
+    use_custom_ramp: BoolProperty(default=False)
+    shadow_color: FloatVectorProperty(subtype="COLOR", size=3, min=0.0, max=1.0, default=(0.05, 0.05, 0.05))
+    light_color: FloatVectorProperty(subtype="COLOR", size=3, min=0.0, max=1.0, default=(1.0, 1.0, 1.0))
+    ramp_set: BoolProperty(default=False)
+
+
+class PaletteAtlasVariant(bpy.types.PropertyGroup):
+    """A named colouring of the atlas: values for every swatch, plus the Shadow and Light sliders."""
+
+    name: StringProperty(name="Name", default="Variant")
+    values: CollectionProperty(type=PaletteAtlasVariantSwatch)
+    shadow: FloatProperty(min=0.0, max=1.0, default=0.5)
+    light: FloatProperty(min=0.0, max=1.0, default=0.5)
 
 
 class PaletteAtlasSettings(bpy.types.PropertyGroup):
@@ -130,6 +165,17 @@ class PaletteAtlasSettings(bpy.types.PropertyGroup):
     )
     swatches: CollectionProperty(type=PaletteAtlasSwatch)
     active_index: IntProperty(name="Active Swatch", default=0, min=0, update=_redraw_viewports)
+    next_uid: IntProperty(default=1)
+    variants: CollectionProperty(type=PaletteAtlasVariant)
+    active_variant: IntProperty(
+        name="Active Variant",
+        description="Colour variant shown on the model. Swatch edits belong to this variant",
+        default=0,
+        min=0,
+        update=_variant_changed,
+    )
+    # The variant the live swatch values belong to; follows active_variant once a switch is done.
+    stored_variant: IntProperty(default=0)
     base_image: PointerProperty(type=bpy.types.Image)
     pbr_image: PointerProperty(type=bpy.types.Image)
 
@@ -146,7 +192,7 @@ def active_atlas(context):
     return None
 
 
-classes = (PaletteAtlasSwatch, PaletteAtlasSettings)
+classes = (PaletteAtlasSwatch, PaletteAtlasVariantSwatch, PaletteAtlasVariant, PaletteAtlasSettings)
 
 
 def register():

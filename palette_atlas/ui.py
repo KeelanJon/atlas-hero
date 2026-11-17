@@ -40,6 +40,13 @@ class PALETTE_ATLAS_UL_swatches(bpy.types.UIList):
             sub.label(text=item.group)
 
 
+class PALETTE_ATLAS_UL_variants(bpy.types.UIList):
+    """Colour variants as rows. A click switches the palette; a double click renames."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
+        layout.prop(item, "name", text="", emboss=False)
+
+
 class PALETTE_ATLAS_PT_main(bpy.types.Panel):
     bl_label = "Palette Atlas"
     bl_idname = "PALETTE_ATLAS_PT_main"
@@ -72,6 +79,9 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         body = _section(layout, "palette_atlas_swatch", "Swatch")
         if body is not None:
             self._swatch(body, settings)
+        body = _section(layout, "palette_atlas_variants", "Variants")
+        if body is not None:
+            self._variants(body, settings)
         body = _section(layout, "palette_atlas_shade", "Shade")
         if body is not None:
             self._shade(body, settings)
@@ -144,6 +154,19 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         col.separator()
         col.prop(sw, "group")
 
+    def _variants(self, layout, settings):
+        if not settings.variants:
+            layout.operator("palette_atlas.variant_add", icon="ADD")
+            _heading(layout, "Other colourings of the same model")
+            return
+        row = layout.row()
+        row.template_list(
+            "PALETTE_ATLAS_UL_variants", "", settings, "variants", settings, "active_variant", rows=2, maxrows=5
+        )
+        col = row.column(align=True)
+        col.operator("palette_atlas.variant_add", text="", icon="ADD")
+        col.operator("palette_atlas.variant_remove", text="", icon="REMOVE")
+
     def _shade(self, layout, settings):
         row = layout.row(align=True)
         row.scale_y = 1.4
@@ -181,7 +204,7 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         col.operator("palette_atlas.export_json", icon="FILE_TICK")
 
 
-classes = (PALETTE_ATLAS_UL_swatches, PALETTE_ATLAS_PT_main)
+classes = (PALETTE_ATLAS_UL_swatches, PALETTE_ATLAS_UL_variants, PALETTE_ATLAS_PT_main)
 
 
 def register():

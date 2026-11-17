@@ -485,6 +485,101 @@ def main():
     check("palette strip runs shadow to light", len(viewport._strip(bs.swatches[1], bs)) == viewport.STEPS and sum(viewport._strip(bs.swatches[1], bs)[0][:3]) < sum(viewport._strip(bs.swatches[1], bs)[-1][:3]))
     scene.palette_atlas_material = mat
 
+    # --- colour variants
+    import numpy as np
+
+    def close(a, b, tol=1e-4):
+        return all(abs(x - y) < tol for x, y in zip(a, b))
+
+    bpy.ops.palette_atlas.new_atlas(name="VarAtlas", grid="4", resolution="64")
+    vm = scene.palette_atlas_material
+    vs = vm.palette_atlas
+    check("atlas starts without variants", len(vs.variants) == 0)
+    orig0 = tuple(vs.swatches[0].color)
+    orig_rough = vs.swatches[0].roughness
+    r = bpy.ops.palette_atlas.variant_add(name="Blue")
+    check("first variant keeps the original", r == {"FINISHED"} and [v.name for v in vs.variants] == ["Original", "Blue"] and vs.active_variant == 1 and vs.stored_variant == 1)
+    check("new variant starts as a copy", close(vs.swatches[0].color, orig0))
+    vs.swatches[0].color = (0.0, 0.0, 1.0)
+    vs.swatches[0].roughness = 0.1
+    vs.shadow = 0.9
+    vs.active_variant = 0
+    check("switching back restores colours", close(vs.swatches[0].color, orig0) and abs(vs.swatches[0].roughness - orig_rough) < 1e-5 and abs(vs.shadow - 0.5) < 1e-5 and vs.stored_variant == 0, f"{tuple(vs.swatches[0].color)} {vs.shadow}")
+    px = pixel(vs.base_image, 8, 56)
+    expect = [float(c) for c in atlas.linear_to_srgb(np.array(orig0))]
+    check("switching redraws the texture", close(px[:3], expect, 0.01), f"{px} vs {expect}")
+    vs.active_variant = 1
+    px = pixel(vs.base_image, 8, 56)
+    check("switching forward restores edits", close(vs.swatches[0].color, (0, 0, 1)) and abs(vs.swatches[0].roughness - 0.1) < 1e-5 and abs(vs.shadow - 0.9) < 1e-5 and px[2] > 0.99 and px[0] < 0.01, str(px))
+    vs.active_variant = 1
+    check("choosing the live variant again changes nothing", close(vs.swatches[0].color, (0, 0, 1)))
+
+    bpy.ops.palette_atlas.add_swatch(preset="GOLD")
+    n = len(vs.swatches)
+    vs.active_variant = 0
+    check("swatch added later is in every variant", len(vs.swatches) == n and vs.swatches[-1].metallic == 1.0 and vs.swatches[-1].name == "Gold")
+    vs.active_index = 0
+    bpy.ops.palette_atlas.move_swatch(direction="DOWN")
+    vs.active_variant = 1
+    check("variant colours follow a moved swatch", close(vs.swatches[1].color, (0, 0, 1)) and not close(vs.swatches[0].color, (0, 0, 1)))
+    uids = [sw.uid for sw in vs.swatches]
+    check("swatch ids are unique", all(u > 0 for u in uids) and len(set(uids)) == len(uids), str(uids))
+
+    sw = vs.swatches[2]
+    sw.use_custom_ramp = True
+    sw.light_color = (1.0, 0.0, 1.0)
+    vs.active_variant = 0
+    check("custom gradient belongs to its variant", not vs.swatches[2].use_custom_ramp)
+    vs.active_variant = 1
+    check("custom gradient comes back", vs.swatches[2].use_custom_ramp and close(vs.swatches[2].light_color, (1, 0, 1)))
+
+    vd = os.path.join(tmp, "variants")
+    r = bpy.ops.palette_atlas.export_textures(directory=vd, preset="GENERIC")
+    names = sorted(os.listdir(vd))
+    check("export writes a set per variant", r == {"FINISHED"} and len(names) == 8 and "VarAtlas_Original_BaseColor.png" in names and "VarAtlas_Blue_Roughness.png" in names, str(names))
+    blue = bpy.data.images.load(os.path.join(vd, "VarAtlas_Blue_BaseColor.png"))
+    plain = bpy.data.images.load(os.path.join(vd, "VarAtlas_Original_BaseColor.png"))
+    pb, po = pixel(blue, 16 + 8, 56), pixel(plain, 16 + 8, 56)
+    check("exported variants hold their own colours", pb[2] > 0.98 and pb[0] < 0.02 and close(po[:3], expect, 0.02), f"{pb} {po}")
+    check("export leaves the live variant alone", vs.stored_variant == 1 and close(vs.swatches[1].color, (0, 0, 1)))
+    vd1 = os.path.join(tmp, "variant_single")
+    bpy.ops.palette_atlas.export_textures(directory=vd1, preset="UNREAL", all_variants=False)
+    check("export can write only the shown variant", sorted(os.listdir(vd1)) == ["VarAtlas_BaseColor.png", "VarAtlas_Emission.png", "VarAtlas_ORM.png"], str(os.listdir(vd1)))
+    vs.variants[0].name = "blue"
+    try:
+        bpy.ops.palette_atlas.export_textures(directory=os.path.join(tmp, "variant_clash"), preset="GENERIC")
+        refused = False
+    except RuntimeError as err:
+        refused = "same file names" in str(err)
+    check("export refuses clashing variant names", refused and not os.path.isdir(os.path.join(tmp, "variant_clash")))
+    vs.variants[0].name = "Original"
+
+    vpath = os.path.join(tmp, "variants.json")
+    bpy.ops.palette_atlas.export_json(filepath=vpath)
+    vdata = json.load(open(vpath))
+    check("palette file holds variants", [v["name"] for v in vdata.get("variants", [])] == ["Original", "Blue"] and vdata["active_variant"] == 1 and len(vdata["variants"][0]["swatches"]) == len(vs.swatches))
+    bpy.ops.palette_atlas.import_json(filepath=vpath)
+    s3 = scene.palette_atlas_material.palette_atlas
+    ok = len(s3.variants) == 2 and s3.active_variant == 1 and s3.stored_variant == 1 and close(s3.swatches[1].color, (0, 0, 1)) and s3.swatches[2].use_custom_ramp
+    s3.active_variant = 0
+    ok = ok and close(s3.swatches[1].color, orig0) and not s3.swatches[2].use_custom_ramp and abs(s3.shadow - 0.5) < 1e-5
+    s3.active_variant = 1
+    ok = ok and close(s3.swatches[1].color, (0, 0, 1)) and close(s3.swatches[2].light_color, (1, 0, 1)) and abs(s3.shadow - 0.9) < 1e-5
+    check("palette file round trip keeps variants", ok)
+    scene.palette_atlas_material = vm
+
+    bpy.ops.palette_atlas.variant_add(name="Blue")
+    check("variant names stay unique", [v.name for v in vs.variants] == ["Original", "Blue", "Blue 2"] and vs.stored_variant == 2)
+    bpy.ops.palette_atlas.variant_remove()
+    check("removing a variant shows its neighbour", [v.name for v in vs.variants] == ["Original", "Blue"] and vs.stored_variant == 1 and vs.active_variant == 1 and close(vs.swatches[1].color, (0, 0, 1)))
+    vs.active_variant = 0
+    bpy.ops.palette_atlas.variant_remove()
+    px = pixel(vs.base_image, 16 + 8, 56)
+    check("removing the first variant shows the next", [v.name for v in vs.variants] == ["Blue"] and vs.stored_variant == 0 and close(vs.swatches[1].color, (0, 0, 1)) and px[2] > 0.99, str(px))
+    bpy.ops.palette_atlas.variant_remove()
+    check("removing the last variant keeps the colours", len(vs.variants) == 0 and close(vs.swatches[1].color, (0, 0, 1)) and not bpy.ops.palette_atlas.variant_remove.poll())
+    scene.palette_atlas_material = mat
+
     # every icon named in the panel exists
     icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
     src = open(r"D:\AI Development\blender-atlas-plugin\palette_atlas\ui.py", encoding="utf-8").read()

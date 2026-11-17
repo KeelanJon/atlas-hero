@@ -13,7 +13,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
-from . import atlas, parts, shade
+from . import atlas, parts, shade, variants
 from .props import active_atlas
 
 GRID_ITEMS = [
@@ -1153,6 +1153,50 @@ class PALETTE_ATLAS_OT_adjust_colors(_AtlasOperator, bpy.types.Operator):
 # ---------------------------------------------------------------- files
 
 
+def _swatch_values(sw):
+    """The colour and surface values of a swatch, or of a swatch in a variant, for a palette file."""
+    values = {
+        "color": [round(c, 6) for c in sw.color],
+        "roughness": round(sw.roughness, 6),
+        "metallic": round(sw.metallic, 6),
+        "emission": round(sw.emission, 6),
+        "alpha": round(sw.alpha, 6),
+    }
+    if sw.use_custom_ramp:
+        values["shadow_color"] = [round(c, 6) for c in sw.shadow_color]
+        values["light_color"] = [round(c, 6) for c in sw.light_color]
+    return values
+
+
+def _read_variants(settings, data):
+    """Variants from a palette file. Each lists values in swatch order."""
+    saved = data.get("variants")
+    if not isinstance(saved, list) or not saved:
+        return
+    variants.ensure_uids(settings)
+    for item in saved:
+        variant = settings.variants.add()
+        variant.name = str(item.get("name", "Variant"))
+        variant.shadow = float(item.get("shadow", settings.shadow))
+        variant.light = float(item.get("light", settings.light))
+        for sw, values in zip(settings.swatches, item.get("swatches", ())):
+            entry = variant.values.add()
+            entry.uid = sw.uid
+            entry.color = [float(c) for c in values.get("color", sw.color)][:3]
+            entry.roughness = float(values.get("roughness", sw.roughness))
+            entry.metallic = float(values.get("metallic", sw.metallic))
+            entry.emission = float(values.get("emission", sw.emission))
+            entry.alpha = float(values.get("alpha", sw.alpha))
+            if "shadow_color" in values and "light_color" in values:
+                entry.shadow_color = [float(c) for c in values["shadow_color"]][:3]
+                entry.light_color = [float(c) for c in values["light_color"]][:3]
+                entry.ramp_set = entry.use_custom_ramp = True
+    live = min(max(int(data.get("active_variant", 0)), 0), len(settings.variants) - 1)
+    settings.stored_variant = live
+    with variants._Busy():
+        settings.active_variant = live
+
+
 class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHelper):
     """Save the palette to a JSON file, to start another model from it"""
 
@@ -1169,6 +1213,7 @@ class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHel
     def execute(self, context):
         mat = active_atlas(context)
         settings = mat.palette_atlas
+        variants.sync(settings)
         data = {
             "format": "palette_atlas",
             "version": 1,
@@ -1179,27 +1224,21 @@ class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHel
             "shadow": round(settings.shadow, 6),
             "light": round(settings.light, 6),
             "smooth": settings.smooth,
-            "swatches": [
-                {
-                    "name": sw.name,
-                    "color": [round(c, 6) for c in sw.color],
-                    "roughness": round(sw.roughness, 6),
-                    "metallic": round(sw.metallic, 6),
-                    "emission": round(sw.emission, 6),
-                    "alpha": round(sw.alpha, 6),
-                    "group": sw.group,
-                    **(
-                        {
-                            "shadow_color": [round(c, 6) for c in sw.shadow_color],
-                            "light_color": [round(c, 6) for c in sw.light_color],
-                        }
-                        if sw.use_custom_ramp
-                        else {}
-                    ),
-                }
-                for sw in settings.swatches
-            ],
+            "swatches": [{"name": sw.name, "group": sw.group, **_swatch_values(sw)} for sw in settings.swatches],
         }
+        if settings.variants:
+            data["active_variant"] = settings.stored_variant
+            data["variants"] = []
+            for i, variant in enumerate(settings.variants):
+                shown = variants.view(settings, i)
+                data["variants"].append(
+                    {
+                        "name": variant.name,
+                        "shadow": round(shown.shadow, 6),
+                        "light": round(shown.light, 6),
+                        "swatches": [_swatch_values(sw) for sw in shown.swatches],
+                    }
+                )
         with open(self.filepath, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2)
         self.report({"INFO"}, f"Saved palette to {self.filepath}")
@@ -1254,6 +1293,11 @@ class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
                     sw.shadow_color = [float(c) for c in item["shadow_color"]][:3]
                     sw.light_color = [float(c) for c in item["light_color"]][:3]
                     sw.use_custom_ramp = True
+            try:
+                _read_variants(settings, data)
+            except (ValueError, TypeError, AttributeError) as err:
+                settings.variants.clear()
+                self.report({"WARNING"}, f"Variants in the file could not be read: {err}")
         atlas.rebuild(mat)
         return {"FINISHED"}
 
@@ -1275,14 +1319,20 @@ class PALETTE_ATLAS_OT_export_textures(_AtlasOperator, bpy.types.Operator):
         ],
         default="GENERIC",
     )
+    all_variants: BoolProperty(
+        name="All Variants",
+        description="Write one set of textures per colour variant, named after the variant. "
+        "Off: only the variant being shown",
+        default=True,
+    )
 
     def invoke(self, context, event):
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
-    def execute(self, context):
-        mat = active_atlas(context)
-        maps = atlas.channel_maps(mat.palette_atlas)
+    def _files(self, shown):
+        """(suffix, pixels, colour space) for each texture of one colouring of the atlas."""
+        maps = atlas.channel_maps(shown)
         rough, metal, emit, alpha = maps["roughness"], maps["metallic"], maps["emission"], maps["alpha"]
         ones = np.ones_like(rough)
         color = atlas.linear_to_srgb(maps["color"])
@@ -1302,17 +1352,83 @@ class PALETTE_ATLAS_OT_export_textures(_AtlasOperator, bpy.types.Operator):
         else:
             files.append(("Roughness", grey(rough), "Non-Color"))
             files.append(("Metallic", grey(metal), "Non-Color"))
+        return files
+
+    def execute(self, context):
+        mat = active_atlas(context)
+        settings = mat.palette_atlas
+        stem = bpy.path.clean_name(mat.name)
+        if settings.variants and self.all_variants:
+            variants.ensure_uids(settings)
+            sets = [
+                (f"{stem}_{bpy.path.clean_name(variant.name)}", variants.view(settings, i))
+                for i, variant in enumerate(settings.variants)
+            ]
+            if len({name.lower() for name, _shown in sets}) < len(sets):
+                self.report({"ERROR"}, "Two variants would export to the same file names. Rename one")
+                return {"CANCELLED"}
+        else:
+            sets = [(stem, settings)]
 
         directory = bpy.path.abspath(self.directory)
-        stem = bpy.path.clean_name(mat.name)
+        count = 0
         try:
             os.makedirs(directory, exist_ok=True)
-            for suffix, pixels, colorspace in files:
-                atlas.save_png(os.path.join(directory, f"{stem}_{suffix}.png"), pixels, colorspace)
+            for name, shown in sets:
+                for suffix, pixels, colorspace in self._files(shown):
+                    atlas.save_png(os.path.join(directory, f"{name}_{suffix}.png"), pixels, colorspace)
+                    count += 1
         except (OSError, RuntimeError) as err:
             self.report({"ERROR"}, f"Export failed: {err}")
             return {"CANCELLED"}
-        self.report({"INFO"}, f"Exported {len(files)} textures to {directory}")
+        if len(sets) > 1:
+            self.report({"INFO"}, f"Exported {count} textures for {len(sets)} variants to {directory}")
+        else:
+            self.report({"INFO"}, f"Exported {count} textures to {directory}")
+        return {"FINISHED"}
+
+
+# ---------------------------------------------------------------- variants
+
+
+class PALETTE_ATLAS_OT_variant_add(_AtlasOperator, bpy.types.Operator):
+    """Add a colour variant that starts as a copy of the current colours. Variants share the swatches, so the model needs no changes"""
+
+    bl_idname = "palette_atlas.variant_add"
+    bl_label = "New Variant"
+    bl_options = {"REGISTER", "UNDO"}
+
+    name: StringProperty(name="Name", default="Variant")
+
+    def invoke(self, context, event):
+        settings = active_atlas(context).palette_atlas
+        self.name = variants.unique_name(settings, f"Variant {max(len(settings.variants), 1) + 1}")
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        mat = active_atlas(context)
+        first = not mat.palette_atlas.variants
+        variant = variants.add(mat, self.name)
+        if first:
+            self.report({"INFO"}, f'Kept the colours so far as "Original". Now editing "{variant.name}"')
+        return {"FINISHED"}
+
+
+class PALETTE_ATLAS_OT_variant_remove(_AtlasOperator, bpy.types.Operator):
+    """Remove the active colour variant. Its colours are lost; the swatches and the model stay"""
+
+    bl_idname = "palette_atlas.variant_remove"
+    bl_label = "Remove Variant"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        mat = active_atlas(context)
+        return mat is not None and len(mat.palette_atlas.variants) > 0
+
+    def execute(self, context):
+        mat = active_atlas(context)
+        variants.remove(mat, mat.palette_atlas.stored_variant)
         return {"FINISHED"}
 
 
@@ -1338,6 +1454,8 @@ classes = (
     PALETTE_ATLAS_OT_export_json,
     PALETTE_ATLAS_OT_import_json,
     PALETTE_ATLAS_OT_export_textures,
+    PALETTE_ATLAS_OT_variant_add,
+    PALETTE_ATLAS_OT_variant_remove,
 )
 
 
