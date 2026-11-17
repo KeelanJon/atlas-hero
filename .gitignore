@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Built add-on zips and screenshots (rebuild with: blender --command extension build)
+dist/
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Editor and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

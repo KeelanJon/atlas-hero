@@ -1,0 +1,516 @@
+import json
+import os
+import sys
+import tempfile
+import traceback
+
+import bmesh
+import bpy
+
+sys.path.insert(0, r"D:\AI Development\blender-atlas-plugin")
+import palette_atlas
+from palette_atlas import atlas
+
+results = []
+
+
+def check(name, cond, detail=""):
+    results.append((name, bool(cond), detail))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{detail}]" if detail else ""))
+
+
+def face_cells(obj, grid):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    uv = bm.loops.layers.uv.active
+    cells = [atlas.cell_index(grid, *atlas.face_uv_center(f, uv)) for f in bm.faces]
+    bm.free()
+    return cells
+
+
+def pixel(img, x, y):
+    w = img.size[0]
+    i = (y * w + x) * 4
+    return list(img.pixels[i:i + 4])
+
+
+def main():
+    palette_atlas.register()
+    tmp = tempfile.mkdtemp(prefix="pa_test_")
+    scene = bpy.context.scene
+    cube = bpy.data.objects["Cube"]
+    bpy.context.view_layer.objects.active = cube
+    cube.select_set(True)
+
+    # --- new atlas
+    r = bpy.ops.palette_atlas.new_atlas(name="TestAtlas", grid="8", resolution="128")
+    mat = scene.palette_atlas_material
+    s = mat.palette_atlas
+    check("new atlas", r == {"FINISHED"} and mat is not None and len(s.swatches) == 8)
+    check("images created", s.base_image and s.pbr_image and s.base_image.size[0] == 128)
+    check("images packed", bool(s.base_image.packed_file) and bool(s.pbr_image.packed_file))
+    check("nodes built", atlas.BASE_NODE in mat.node_tree.nodes and atlas.PBR_NODE in mat.node_tree.nodes)
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    linked = [i.name for i in bsdf.inputs if i.is_linked]
+    check("bsdf links", set(linked) >= {"Base Color", "Alpha", "Roughness", "Metallic", "Emission Color", "Emission Strength"}, str(linked))
+
+    # steel at cell 0 = top-left -> pixel (8, 120)
+    px = pixel(s.base_image, 8, 120)
+    expect = float(atlas.linear_to_srgb(__import__("numpy").array(0.56)))
+    check("base pixel is sRGB steel", abs(px[0] - expect) < 0.01, f"{px[0]:.3f} vs {expect:.3f}")
+    ppx = pixel(s.pbr_image, 8, 120)
+    check("pbr pixel steel", abs(ppx[0] - 0.35) < 0.01 and abs(ppx[1] - 1.0) < 0.01, str(ppx))
+    # glow is swatch 6 -> col 6 row 0
+    ppx = pixel(s.pbr_image, 6 * 16 + 8, 120)
+    check("pbr glow in blue", abs(ppx[2] - 1.0) < 0.01, str(ppx))
+    # glass alpha swatch 7
+    px = pixel(s.base_image, 7 * 16 + 8, 120)
+    check("glass alpha", abs(px[3] - 0.3) < 0.01, str(px))
+    # empty cell
+    px = pixel(s.base_image, 8, 8)
+    check("empty cell dark", px[0] < 0.2, str(px))
+
+    # --- live update
+    s.swatches[0].color = (1.0, 0.0, 0.0)
+    px = pixel(s.base_image, 8, 120)
+    check("colour change updates image", px[0] > 0.99 and px[1] < 0.01, str(px))
+
+    # --- assign whole object
+    r = bpy.ops.palette_atlas.assign(index=2)
+    cells = face_cells(cube, 8)
+    check("object assign", r == {"FINISHED"} and set(cells) == {2}, str(cells))
+    check("material slot added", cube.data.materials[-1] == mat and all(p.material_index == len(cube.data.materials) - 1 for p in cube.data.polygons))
+    uvs = [d.uv[:] for d in cube.data.uv_layers.active.data]
+    u0, v0, u1, v1 = atlas.cell_rect(8, 2)
+    inset = 2 / 128
+    inside = all(u0 + inset - 1e-6 <= u <= u1 - inset + 1e-6 and v0 + inset - 1e-6 <= v <= v1 - inset + 1e-6 for u, v in uvs)
+    check("uvs inside margin", inside)
+
+    # --- assign selected faces in edit mode
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = bmesh.from_edit_mesh(cube.data)
+    bm.faces.ensure_lookup_table()
+    for f in bm.faces:
+        f.select_set(f.index < 2)
+    bm.faces.active = bm.faces[0]
+    bmesh.update_edit_mesh(cube.data)
+    r = bpy.ops.palette_atlas.swatch_click(index=5)
+    check("swatch click sets active", s.active_index == 5)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    cells = face_cells(cube, 8)
+    check("edit assign", cells[:2] == [5, 5] and set(cells[2:]) == {2}, str(cells))
+
+    # --- pick and select
+    bpy.ops.object.mode_set(mode="EDIT")
+    s.active_index = 0
+    r = bpy.ops.palette_atlas.pick_swatch()
+    check("pick swatch", r == {"FINISHED"} and s.active_index == 5, str(s.active_index))
+    s.active_index = 2
+    bpy.ops.palette_atlas.select_faces()
+    bm = bmesh.from_edit_mesh(cube.data)
+    sel = [f.index for f in bm.faces if f.select]
+    check("select faces", sel == [2, 3, 4, 5], str(sel))
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # --- remove swatch 0: names follow faces
+    name2, name5 = s.swatches[2].name, s.swatches[5].name
+    s.active_index = 0
+    bpy.ops.palette_atlas.remove_swatch()
+    cells = face_cells(cube, 8)
+    check("remove remaps", cells[:2] == [4, 4] and set(cells[2:]) == {1} and s.swatches[1].name == name2 and s.swatches[4].name == name5, str(cells))
+
+    # --- remove while mesh is in edit mode
+    bpy.ops.object.mode_set(mode="EDIT")
+    s.active_index = 0
+    bpy.ops.palette_atlas.remove_swatch()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    cells = face_cells(cube, 8)
+    check("remove remaps in edit mode", cells[:2] == [3, 3] and set(cells[2:]) == {0}, str(cells))
+
+    # --- move
+    s.active_index = 0
+    bpy.ops.palette_atlas.move_swatch(direction="DOWN")
+    cells = face_cells(cube, 8)
+    check("move remaps", set(cells[2:]) == {1} and s.swatches[1].name == name2 and s.active_index == 1, str(cells))
+
+    # --- layout change
+    r = bpy.ops.palette_atlas.change_layout(grid="4", resolution="64")
+    cells = face_cells(cube, 4)
+    check("layout change", r == {"FINISHED"} and s.grid == 4 and cells[:2] == [3, 3] and set(cells[2:]) == {1}, str(cells))
+    check("image resized", s.base_image.size[0] == 64 and mat.node_tree.nodes[atlas.BASE_NODE].image == s.base_image)
+    r = None
+    try:
+        r = bpy.ops.palette_atlas.change_layout(grid="2", resolution="64")
+    except RuntimeError as e:
+        r = "error"
+    check("layout too small rejected", r in ("error", {"CANCELLED"}) and s.grid == 4, str(r))
+
+    # --- add
+    n = len(s.swatches)
+    bpy.ops.palette_atlas.add_swatch(preset="GOLD")
+    check("add swatch", len(s.swatches) == n + 1 and s.swatches[-1].metallic == 1.0 and s.active_index == n)
+
+    # --- json round trip
+    jpath = os.path.join(tmp, "pal.json")
+    bpy.ops.palette_atlas.export_json(filepath=jpath)
+    data = json.load(open(jpath))
+    check("json export", data["format"] == "palette_atlas" and len(data["swatches"]) == len(s.swatches))
+    bpy.ops.palette_atlas.import_json(filepath=jpath)
+    mat2 = scene.palette_atlas_material
+    s2 = mat2.palette_atlas
+    same = all(a.name == b.name and abs(a.roughness - b.roughness) < 1e-5 and all(abs(x - y) < 1e-5 for x, y in zip(a.color, b.color)) for a, b in zip(s.swatches, s2.swatches))
+    check("json import", mat2 != mat and s2.grid == 4 and len(s2.swatches) == len(s.swatches) and same and s2.base_image is not None)
+    scene.palette_atlas_material = mat
+
+    # --- texture export
+    for preset, names in (("GENERIC", ["BaseColor", "Emission", "Roughness", "Metallic"]), ("UNITY", ["BaseColor", "Emission", "MetallicSmoothness"]), ("UNREAL", ["BaseColor", "Emission", "ORM"])):
+        d = os.path.join(tmp, preset)
+        bpy.ops.palette_atlas.export_textures(directory=d, preset=preset)
+        missing = [n for n in names if not os.path.isfile(os.path.join(d, f"TestAtlas_{n}.png"))]
+        check(f"export {preset}", not missing, str(missing))
+    img = bpy.data.images.load(os.path.join(tmp, "UNREAL", "TestAtlas_ORM.png"))
+    img.colorspace_settings.name = "Non-Color"
+    # swatch 1 (name2 = Leather? whatever) -> check against data
+    sw = s.swatches[1]
+    px = pixel(img, 16 + 8, 64 - 8)
+    check("ORM values", abs(px[0] - 1.0) < 0.01 and abs(px[1] - sw.roughness) < 0.01 and abs(px[2] - sw.metallic) < 0.01, f"{px} vs r{sw.roughness} m{sw.metallic}")
+    check("no leaked export images", not any(i.name.startswith("_palette_atlas_export") for i in bpy.data.images))
+
+    # --- ramps and shading (grid 4, res 64, margin 2 at this point: 16 px cells)
+    import numpy as np
+    sw = s.swatches[0]
+    sw.color = (0.2, 0.3, 0.6)
+    s.shadow, s.light = 0.5, 0.5
+    y = 64 - 8
+    left, mid_l, mid_r, right = pixel(s.base_image, 2, y), pixel(s.base_image, 7, y), pixel(s.base_image, 8, y), pixel(s.base_image, 13, y)
+    base_srgb = [float(c) for c in atlas.linear_to_srgb(np.array(sw.color[:]))]
+    lum = lambda p: sum(p[:3])
+    check("ramp centre is base colour", all(abs(a - b) < 0.01 for a, b in zip(mid_l, base_srgb)) and all(abs(a - b) < 0.01 for a, b in zip(mid_r, base_srgb)), f"{mid_l} {base_srgb}")
+    check("ramp dark to light", lum(left) < lum(mid_l) - 0.1 and lum(right) > lum(mid_r) + 0.1, f"{lum(left):.2f} {lum(mid_l):.2f} {lum(right):.2f}")
+    check("margin pixels clamp", pixel(s.base_image, 0, y) == left and pixel(s.base_image, 15, y) == right)
+    s.shadow, s.light = 0.0, 0.0
+    check("zero shadow/light is flat", all(abs(a - b) < 0.01 for a, b in zip(pixel(s.base_image, 2, y), base_srgb)) and all(abs(a - b) < 0.01 for a, b in zip(pixel(s.base_image, 13, y), base_srgb)))
+    s.shadow, s.light = 0.5, 0.5
+    s.smooth = False
+    check("smooth toggle sets interpolation", mat.node_tree.nodes[atlas.BASE_NODE].interpolation == "Closest")
+    s.smooth = True
+    check("smooth on is linear", mat.node_tree.nodes[atlas.BASE_NODE].interpolation == "Linear")
+
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=(5, 0, 0))
+    ball = bpy.context.active_object
+    bpy.ops.palette_atlas.assign(index=2)
+    uvl = ball.data.uv_layers.active.data
+    flat_u = atlas.shade_to_u(s, 2, 0.5)
+    check("new faces mapped flat", all(abs(d.uv[0] - flat_u) < 1e-6 for d in uvl))
+
+    def shade_of(mesh, index):
+        """shade t per vertex (averaged over loops), from the UVs"""
+        lo, hi = atlas.shade_to_u(s, index, 0.0), atlas.shade_to_u(s, index, 1.0)
+        acc = {}
+        for loop, d in zip(mesh.loops, mesh.uv_layers.active.data):
+            acc.setdefault(loop.vertex_index, []).append((d.uv[0] - lo) / (hi - lo))
+        return {k: sum(v) / len(v) for k, v in acc.items()}
+
+    r = bpy.ops.palette_atlas.auto_shade(direction=1.0, edges=0.0, occlusion=0.0)
+    t = shade_of(ball.data, 2)
+    zs = {v.index: v.co.z for v in ball.data.vertices}
+    top, bottom = max(zs, key=zs.get), min(zs, key=zs.get)
+    check("auto shade runs", r == {"FINISHED"})
+    check("shade stays on swatch", set(face_cells(ball, 4)) == {2} and all(-1e-6 <= x <= 1 + 1e-6 for x in t.values()))
+    check("direction: top light, bottom dark", t[top] > 0.9 and t[bottom] < 0.1, f"{t[top]:.2f} {t[bottom]:.2f}")
+
+    # edges: a cube's corners are convex -> lighter than base
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.mesh.primitive_cube_add(location=(10, 0, 0))
+    box = bpy.context.active_object
+    bpy.ops.palette_atlas.assign(index=1)
+    bpy.ops.palette_atlas.auto_shade(direction=0.0, edges=1.0, occlusion=0.0)
+    t = shade_of(box.data, 1)
+    check("edges: convex corners lighten", all(x > 0.7 for x in t.values()), str([round(x, 2) for x in t.values()]))
+
+    # occlusion: a floor plane just under the box darkens the box's bottom vertices
+    bpy.ops.mesh.primitive_plane_add(size=6, location=(10, 0, -1.05))
+    floor = bpy.context.active_object
+    box.select_set(True)
+    bpy.context.view_layer.objects.active = box
+    bpy.ops.palette_atlas.assign(index=1)
+    bpy.ops.palette_atlas.auto_shade(direction=0.0, edges=0.0, occlusion=1.0, distance=0.2)
+    t = shade_of(box.data, 1)
+    zs = {v.index: v.co.z for v in box.data.vertices}
+    lows = [t[i] for i in zs if zs[i] < 0]
+    highs = [t[i] for i in zs if zs[i] > 0]
+    check("occlusion: covered verts darken", max(lows) < 0.45 and all(abs(x - 0.5) < 1e-6 for x in highs), f"low {[round(x, 2) for x in lows]} high {[round(x, 2) for x in highs]}")
+    floor.select_set(False)
+
+    # recolour keeps shading; layout change keeps shading; flatten removes it
+    bpy.ops.object.select_all(action="DESELECT")
+    ball.select_set(True)
+    bpy.context.view_layer.objects.active = ball
+    before = shade_of(ball.data, 2)
+    bpy.ops.palette_atlas.assign(index=3)
+    after = shade_of(ball.data, 3)
+    check("recolour keeps shading", set(face_cells(ball, 4)) == {3} and all(abs(before[k] - after[k]) < 1e-4 for k in before))
+    bpy.ops.palette_atlas.change_layout(grid="8", resolution="256", margin=4)
+    after = shade_of(ball.data, 3)
+    check("layout change keeps shading", s.grid == 8 and s.margin == 4 and set(face_cells(ball, 8)) == {3} and all(abs(before[k] - after[k]) < 1e-4 for k in before), f"{max(abs(before[k] - after[k]) for k in before):.5f}")
+    bpy.ops.palette_atlas.change_layout(grid="8", resolution="128", margin=2)
+    after = shade_of(ball.data, 3)
+    check("resolution change keeps shading", all(abs(before[k] - after[k]) < 1e-4 for k in before))
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    r = bpy.ops.palette_atlas.auto_shade()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    t = shade_of(ball.data, 3)
+    check("auto shade in edit mode", r == {"FINISHED"} and len({round(x, 3) for x in t.values()}) > 3)
+    bpy.ops.palette_atlas.flatten()
+    t = shade_of(ball.data, 3)
+    check("flatten", all(abs(x - 0.5) < 1e-6 for x in t.values()))
+    bpy.ops.palette_atlas.change_layout(grid="4", resolution="64", margin=2)
+
+    # --- pieces
+    import math
+    import re
+    n_sw = len(s.swatches)
+
+    def fresh(kind, x, materials=True):
+        bpy.ops.object.select_all(action="DESELECT")
+        getattr(bpy.ops.mesh, kind)(location=(x, 0, 0))
+        obj = bpy.context.active_object
+        obj.data.materials.clear()
+        return obj
+
+    # two loose cubes in one mesh -> two pieces, different swatches
+    a = fresh("primitive_cube_add", 20)
+    bpy.ops.mesh.primitive_cube_add(location=(24, 0, 0))
+    b = bpy.context.active_object
+    a.select_set(True)
+    bpy.context.view_layer.objects.active = a
+    bpy.ops.object.join()
+    r = bpy.ops.palette_atlas.auto_parts()
+    cells = face_cells(a, 4)
+    check("auto parts: loose parts", r == {"FINISHED"} and len(set(cells[:6])) == 1 and len(set(cells[6:])) == 1 and cells[0] != cells[6], str(cells))
+    check("auto parts maps flat", all(abs(d.uv[0] - atlas.shade_to_u(s, atlas.cell_index(4, d.uv[0], d.uv[1]), 0.5)) < 1e-6 for d in a.data.uv_layers.active.data))
+
+    # by angle on a cube -> six pieces, touching faces differ
+    c = fresh("primitive_cube_add", 30)
+    bpy.ops.palette_atlas.auto_parts(use_angle=True, angle=math.radians(45))
+    cells = face_cells(c, 4)
+    bm = bmesh.new()
+    bm.from_mesh(c.data)
+    clash = [e.index for e in bm.edges if cells[e.link_faces[0].index] == cells[e.link_faces[1].index]]
+    bm.free()
+    check("auto parts: angle split, neighbours differ", not clash and len(set(cells)) >= 3, f"{cells} clash {clash}")
+    bpy.ops.palette_atlas.auto_parts(use_angle=True, angle=math.radians(45), min_faces=7)
+    cells = face_cells(c, 4)
+    check("auto parts: small pieces merge", len(set(cells)) == 1, str(cells))
+
+    # select piece
+    c2 = fresh("primitive_cube_add", 34)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bm = bmesh.from_edit_mesh(c2.data)
+    bm.faces.ensure_lookup_table()
+    bpy.context.tool_settings.mesh_select_mode = (False, False, True)
+    bm.select_mode = {"FACE"}
+    for elems in (bm.verts, bm.edges, bm.faces):
+        for e in elems:
+            e.select = False
+    bm.faces[0].select_set(True)
+    bmesh.update_edit_mesh(c2.data)
+    bpy.ops.palette_atlas.select_piece()
+    bm = bmesh.from_edit_mesh(c2.data)
+    n1 = sum(f.select for f in bm.faces)
+    bpy.ops.palette_atlas.select_piece(use_angle=False)
+    bm = bmesh.from_edit_mesh(c2.data)
+    n2 = sum(f.select for f in bm.faces)
+    check("select piece", n1 == 1 and n2 == 6, f"{n1} {n2}")
+
+    # find errors: push one face across two swatches
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.palette_atlas.assign(index=0)
+    r = bpy.ops.palette_atlas.find_errors()
+    bm = bmesh.from_edit_mesh(c2.data)
+    none = sum(f.select for f in bm.faces)
+    bm.faces.ensure_lookup_table()
+    uvl = bm.loops.layers.uv.active
+    bm.faces[3].loops[0][uvl].uv.x += 0.25
+    bmesh.update_edit_mesh(c2.data)
+    bpy.ops.palette_atlas.find_errors()
+    bm = bmesh.from_edit_mesh(c2.data)
+    bm.faces.ensure_lookup_table()
+    bad = [f.index for f in bm.faces if f.select]
+    check("find errors", none == 0 and bad == [3], f"{none} {bad}")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    # ramp bottom to top
+    sp = fresh("primitive_uv_sphere_add", 40)
+    bpy.ops.palette_atlas.assign(index=1)
+    r = bpy.ops.palette_atlas.ramp(mode="Z")
+    t = shade_of(sp.data, 1)
+    zs = {v.index: v.co.z for v in sp.data.vertices}
+    check("ramp Z", r == {"FINISHED"} and t[max(zs, key=zs.get)] > 0.99 and t[min(zs, key=zs.get)] < 0.01)
+    bpy.ops.palette_atlas.ramp(mode="RADIAL", start=1.0, end=0.0)
+    t = shade_of(sp.data, 1)
+    check("ramp radial on sphere is uniform", max(t.values()) - min(t.values()) < 0.01 and abs(max(t.values()) - 1.0) < 0.01, f"{min(t.values()):.3f} {max(t.values()):.3f}")
+    bpy.ops.palette_atlas.ramp(mode="X", start=0.2, end=0.8)
+    t = shade_of(sp.data, 1)
+    check("ramp start/end", abs(min(t.values()) - 0.2) < 0.01 and abs(max(t.values()) - 0.8) < 0.01, f"{min(t.values()):.2f} {max(t.values()):.2f}")
+
+    # adjust colours
+    s.swatches[1].color = (0.5, 0.25, 0.1)
+    other = s.swatches[2].color[:]
+    s.active_index = 1
+    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", brightness=0.5)
+    v_before = max(float(x) for x in atlas.linear_to_srgb(np.array((0.5, 0.25, 0.1))))
+    v_after = max(float(x) for x in atlas.linear_to_srgb(np.array(s.swatches[1].color[:])))
+    check("adjust: brightness on active only", abs(v_after - 0.5 * v_before) < 0.01 and s.swatches[2].color[:] == other, f"{v_before:.3f} {v_after:.3f}")
+    bpy.ops.palette_atlas.adjust_colors(scope="USED", saturation=0.0)
+    c1 = s.swatches[1].color[:]
+    check("adjust: used by selection", abs(c1[0] - c1[1]) < 1e-4 and abs(c1[1] - c1[2]) < 1e-4 and s.swatches[2].color[:] == other, str(c1))
+    bpy.ops.palette_atlas.adjust_colors(scope="ALL", hue=0.0, saturation=1.0, brightness=1.0, contrast=1.0)
+    check("adjust: identity", all(abs(x - y) < 1e-4 for x, y in zip(s.swatches[2].color[:], other)))
+
+    # one click: untextured object is coloured then shaded; textured object is left alone
+    u1 = fresh("primitive_monkey_add", 50)
+    bpy.ops.mesh.primitive_cube_add(location=(54, 0, 0))
+    u2 = bpy.context.active_object
+    keep = bpy.data.materials.new("Keep")
+    u2.data.materials.clear()
+    u2.data.materials.append(keep)
+    u1.select_set(True)
+    r = bpy.ops.palette_atlas.auto_shade()
+    t_all = [d.uv[0] for d in u1.data.uv_layers.active.data]
+    check("one click colours and shades untextured", r == {"FINISHED"} and u1.data.materials[0] == mat and len(set(face_cells(u1, 4))) >= 2 and len({round(x, 3) for x in t_all}) > 5, str(set(face_cells(u1, 4))))
+    check("one click leaves textured objects", list(u2.data.materials) == [keep])
+
+    # --- drawn ramp maths
+    from palette_atlas import shade as shade_mod
+    t = shade_mod.stroke_values([(0, 0), (50, 30), (100, -20), (-40, 5), (300, 0)], [(0, 0), (40, 90), (100, 0)], True)
+    check("two point projection", all(abs(a - b) < 1e-6 for a, b in zip(t, [0.0, 0.5, 1.0, 0.0, 1.0])), str(list(t)))
+    # L-shaped stroke, 100 along x then 100 up y
+    t = shade_mod.stroke_values([(0, -10), (50, 5), (100, 0), (110, 50), (95, 100), (100, 300)], [(0, 0), (100, 0), (100, 100)], False)
+    check("stroke follows the line", all(abs(a - b) < 1e-6 for a, b in zip(t, [0.0, 0.25, 0.5, 0.75, 1.0, 1.0])), str(list(t)))
+    t = shade_mod.stroke_values([(1, 1)], [(5, 5), (5, 5)], False)
+    check("degenerate stroke is safe", list(t) == [0.0])
+
+    # --- build palette
+    before_mat = scene.palette_atlas_material
+    r = bpy.ops.palette_atlas.build_palette(name="Built", count_steel=3, count_gold=1, count_leather=2, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=1, count_glass=0)
+    built = scene.palette_atlas_material
+    bs = built.palette_atlas
+    names = [w.name for w in bs.swatches]
+    lum3 = [sum(w.color[:]) for w in bs.swatches[:3]]
+    check("build palette", r == {"FINISHED"} and built != before_mat and names == ["Steel 1", "Steel 2", "Steel 3", "Gold", "Leather 1", "Leather 2", "Glow"], str(names))
+    check("build palette: grid fits, tones dark to light", bs.grid == 4 and bs.resolution == 64 and lum3[0] < lum3[1] < lum3[2] and bs.swatches[0].metallic == 1.0 and bs.swatches[6].emission == 1.0, f"{bs.grid} {lum3}")
+    check("build palette: middle tone is the preset", all(abs(a - b) < 1e-3 for a, b in zip(bs.swatches[1].color[:], (0.56, 0.57, 0.58))))
+    r = bpy.ops.palette_atlas.build_palette(add_to_current=True, count_steel=0, count_gold=0, count_leather=0, count_wood=2, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+    check("build palette: add to current", scene.palette_atlas_material == built and len(bs.swatches) == 9 and bs.swatches[8].name == "Wood 2")
+    try:
+        r = bpy.ops.palette_atlas.build_palette(add_to_current=True, count_steel=16, count_gold=0, count_leather=0, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+    except RuntimeError:
+        r = "error"
+    check("build palette: full atlas rejected", r in ("error", {"CANCELLED"}) and len(bs.swatches) == 9, str(r))
+    r = bpy.ops.palette_atlas.build_palette(name="Big", count_steel=16, count_gold=16, count_leather=16, count_wood=16, count_cloth=16, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+    check("build palette: large palette picks 16 grid", scene.palette_atlas_material.palette_atlas.grid == 16 and len(scene.palette_atlas_material.palette_atlas.swatches) == 80)
+    # --- swatch groups and gradient tiles
+    groups = [w.group for w in bs.swatches]
+    check("build palette sets groups", groups == ["Metal", "Metal", "Metal", "Metal", "Leather", "Leather", "Glow", "Wood", "Wood"], str(groups))
+    gpath = os.path.join(tmp, "groups.json")
+    scene.palette_atlas_material = built
+    bpy.ops.palette_atlas.export_json(filepath=gpath)
+    bpy.ops.palette_atlas.import_json(filepath=gpath)
+    check("groups survive save and load", [w.group for w in scene.palette_atlas_material.palette_atlas.swatches] == groups)
+    bpy.ops.palette_atlas.add_swatch(preset="CLOTH")
+    check("added preset swatch gets its group", scene.palette_atlas_material.palette_atlas.swatches[-1].group == "Cloth")
+    from palette_atlas import icons as icons_mod
+    id1 = icons_mod.ramp_icon(bs.swatches[0], bs)
+    id2 = icons_mod.ramp_icon(bs.swatches[0], bs)
+    id3 = icons_mod.ramp_icon(bs.swatches[4], bs)
+    # Preview icons do not exist without a window, so only the call itself is checked in background mode.
+    check("gradient tile icons are cached by value", (id1 == id2 == id3 == 0) if bpy.app.background else (id1 == id2 and id1 != id3 and id1 > 0), f"{id1} {id2} {id3}")
+    # --- custom gradient per swatch (Built atlas: grid 4, res 64 -> 16 px cells, margin 2)
+    scene.palette_atlas_material = built
+    cw = bs.swatches[0]
+    yy = 64 - 8
+    auto_left, auto_right = pixel(bs.base_image, 2, yy), pixel(bs.base_image, 13, yy)
+    cw.use_custom_ramp = True
+    check("custom gradient starts from the automatic one", all(abs(a - b) < 0.02 for a, b in zip(pixel(bs.base_image, 2, yy), auto_left)) and all(abs(a - b) < 0.02 for a, b in zip(pixel(bs.base_image, 13, yy), auto_right)) and cw.ramp_set)
+    cw.shadow_color = (1.0, 0.0, 0.0)
+    cw.light_color = (0.0, 0.0, 1.0)
+    left, mid, right = pixel(bs.base_image, 2, yy), pixel(bs.base_image, 8, yy), pixel(bs.base_image, 13, yy)
+    base_s = [float(c) for c in atlas.linear_to_srgb(np.array(cw.color[:]))]
+    check("custom ends are exact", left[0] > 0.99 and left[2] < 0.01 and right[2] > 0.99 and right[0] < 0.01, f"{left} {right}")
+    check("custom gradient keeps base in the middle", all(abs(a - b) < 0.01 for a, b in zip(mid, base_s)))
+    other_left = pixel(bs.base_image, 16 + 2, yy)
+    bs.shadow = 0.9
+    check("atlas sliders leave custom swatches alone", pixel(bs.base_image, 2, yy) == left and pixel(bs.base_image, 16 + 2, yy) != other_left)
+    bs.shadow = 0.5
+    bs.active_index = 0
+    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", hue=0.5)
+    check("adjust colours shifts custom ends too", cw.shadow_color[0] < 0.01 and cw.shadow_color[1] > 0.99 and cw.shadow_color[2] > 0.99, str(cw.shadow_color[:]))
+    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", hue=0.5)
+    cpath = os.path.join(tmp, "custom.json")
+    bpy.ops.palette_atlas.export_json(filepath=cpath)
+    saved = json.load(open(cpath))["swatches"]
+    bpy.ops.palette_atlas.import_json(filepath=cpath)
+    lw = scene.palette_atlas_material.palette_atlas.swatches
+    check("custom gradient survives save and load", "shadow_color" in saved[0] and "shadow_color" not in saved[1] and lw[0].use_custom_ramp and lw[0].shadow_color[0] > 0.99 and lw[0].shadow_color[1] < 0.01 and not lw[1].use_custom_ramp, str(lw[0].shadow_color[:]))
+    cw.use_custom_ramp = False
+    check("turning custom off restores automatic", all(abs(a - b) < 0.02 for a, b in zip(pixel(bs.base_image, 2, yy), auto_left)))
+    check("viewport palette is on by default", scene.palette_atlas_show_palette is True)
+
+    # --- viewport palette layout
+    from palette_atlas import viewport
+
+    vg = viewport.swatch_groups(bs.swatches)
+    lay = viewport.build_layout(vg, 20, 30, 2000, 1.0)
+    rects = list(lay.tiles.values())
+    bx0, by0, bx1, by1 = lay.bounds
+    check("palette has a tile per swatch", sorted(lay.tiles) == list(range(len(bs.swatches))) and lay.columns == 4)
+    check("palette tiles are square and inside it", all(abs((r[2] - r[0]) - 34) < 1e-6 and abs((r[3] - r[1]) - 34) < 1e-6 and bx0 < r[0] and r[2] < bx1 and by0 < r[1] and r[3] < by1 for r in rects))
+    overlap = any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for n, a in enumerate(rects) for b in rects[n + 1:])
+    check("palette tiles do not overlap", not overlap)
+    hits = [lay.hit((r[0] + r[2]) / 2, (r[1] + r[3]) / 2) for r in rects]
+    check("palette click finds the tile", hits == list(lay.tiles))
+    check("palette background and outside", lay.hit(bx0 + 1, by0 + 1) == -1 and lay.hit(bx0 - 5, by0) is None and lay.hit(bx1 + 5, by1) is None)
+    check("palette anchors bottom left", bx0 == 20 and by0 == 30)
+    first, last = lay.tiles[0], lay.tiles[len(bs.swatches) - 1]
+    check("palette reads top to bottom", first[1] > last[1])
+    plain = {"": list(range(20))}
+    tall = viewport.build_layout(plain, 0, 0, 4000, 1.0)
+    short = viewport.build_layout(plain, 0, 0, tall.bounds[3] * 0.7, 1.0)
+    check("short viewport gets a wider palette", tall.columns == 4 and short.columns > 4 and short.bounds[3] <= tall.bounds[3] * 0.7 + 1e-6 and len(short.tiles) == 20, f"{short.columns} {short.bounds}")
+    big = viewport.build_layout(vg, 0, 0, 4000, 2.0)
+    check("palette follows interface scale", abs((big.tiles[0][2] - big.tiles[0][0]) - 68) < 1e-6)
+    check("palette strip runs shadow to light", len(viewport._strip(bs.swatches[1], bs)) == viewport.STEPS and sum(viewport._strip(bs.swatches[1], bs)[0][:3]) < sum(viewport._strip(bs.swatches[1], bs)[-1][:3]))
+    scene.palette_atlas_material = mat
+
+    # every icon named in the panel exists
+    icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
+    src = open(r"D:\AI Development\blender-atlas-plugin\palette_atlas\ui.py", encoding="utf-8").read()
+    missing = [i for i in re.findall(r'icon="([A-Z_0-9]+)"', src) if i not in icons_ok]
+    check("panel icons exist", not missing, str(missing))
+
+    # --- save and reload
+    bpath = os.path.join(tmp, "t.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=bpath)
+    bpy.ops.wm.open_mainfile(filepath=bpath)
+    mat = bpy.data.materials["TestAtlas"]
+    s = mat.palette_atlas
+    check("reload keeps data", s.is_atlas and len(s.swatches) > 0 and bpy.context.scene.palette_atlas_material == mat)
+    px = pixel(s.base_image, 8, 56)
+    check("reload keeps pixels", s.base_image.size[0] == 64 and px[3] > 0.99 and max(px[:3]) > 0.05, str(px))
+
+    palette_atlas.unregister()
+    check("unregister", not hasattr(bpy.types.Material, "palette_atlas"))
+
+
+try:
+    main()
+except Exception:
+    traceback.print_exc()
+    results.append(("exception", False, ""))
+
+failed = [r for r in results if not r[1]]
+print(f"\nSUMMARY: {len(results) - len(failed)} passed, {len(failed)} failed")
+sys.exit(1 if failed else 0)
