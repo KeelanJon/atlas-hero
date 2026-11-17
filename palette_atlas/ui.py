@@ -9,7 +9,7 @@ same palette with names, for renaming and for when the viewport palette is off.
 
 import bpy
 
-from . import icons
+from . import bucket, icons
 from .props import active_atlas
 
 
@@ -121,14 +121,25 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         row.operator(
             "palette_atlas.assign",
             text="Paint Selected Faces" if edit else "Paint Whole Object",
-            icon="BRUSH_DATA",
+            icon="MATERIAL",
         )
+        active = bucket.tool_active(context)
+        row = col.row(align=True)
+        row.scale_y = 1.4
+        row.operator("palette_atlas.bucket_toggle", icon="BRUSH_DATA", depress=active)
+        if active:
+            row = col.row(align=True)
+            row.prop(context.scene, "palette_atlas_fill", text="")
+            if context.scene.palette_atlas_fill == "PIECE":
+                row.prop(context.scene, "palette_atlas_fill_angle", text="Bend")
         row = col.row(align=True)
         row.operator("palette_atlas.pick_swatch", text="Pick", icon="EYEDROPPER")
         row.operator("palette_atlas.select_faces", text="Select Same", icon="RESTRICT_SELECT_OFF")
         row = col.row(align=True)
         row.operator("palette_atlas.auto_parts", icon="MOD_EXPLODE")
         row.operator("palette_atlas.select_piece", icon="FACESEL")
+        if active:
+            _heading(layout, "Click fills. Shift paints faces. Ctrl picks")
 
     # ------------------------------------------------------------ sections
 

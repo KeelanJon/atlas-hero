@@ -7,7 +7,7 @@ their UVs onto a swatch, so changing a swatch recolours every face mapped to it.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import atlas, icons, ops, props, ui, viewport
+from . import atlas, bucket, icons, ops, props, ui, viewport
 
 
 @persistent
@@ -34,6 +34,7 @@ def register():
     props.register()
     icons.register()
     ops.register()
+    bucket.register()
     ui.register()
     viewport.register()
     bpy.app.handlers.load_post.append(_restore_images)
@@ -47,6 +48,7 @@ def unregister():
     bpy.app.handlers.load_post.remove(_restore_images)
     viewport.unregister()
     ui.unregister()
+    bucket.unregister()
     ops.unregister()
     icons.unregister()
     props.unregister()

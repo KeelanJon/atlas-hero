@@ -580,6 +580,82 @@ def main():
     check("removing the last variant keeps the colours", len(vs.variants) == 0 and close(vs.swatches[1].color, (0, 0, 1)) and not bpy.ops.palette_atlas.variant_remove.poll())
     scene.palette_atlas_material = mat
 
+    # --- paint bucket
+    import math
+    from mathutils import Vector
+    from palette_atlas import bucket
+
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.palette_atlas.new_atlas(name="BucketAtlas", grid="4", resolution="64")
+    bm_ = scene.palette_atlas_material
+    bset = bm_.palette_atlas
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.mesh.primitive_cube_add(size=2.0, location=(20.0, 500.0, 0.0))
+    box = bpy.context.active_object
+    bpy.context.view_layer.update()
+    down = Vector((0.0, 0.0, -1.0))
+    obj_hit, top = bucket.cast(bpy.context, Vector((20.0, 500.0, 10.0)), down)
+    check("bucket finds the face under a ray", obj_hit == box and top >= 0 and box.data.polygons[top].normal.z > 0.9, f"{obj_hit.name if obj_hit else None} {top} box={box.name}")
+    miss, _f = bucket.cast(bpy.context, Vector((40.0, 500.0, 10.0)), down)
+    check("bucket misses empty space", miss is None)
+
+    bset.active_index = 2
+    n = bucket.paint(bm_, box, top, "FACE")
+    cells = face_cells(box, 4)
+    slot = list(box.data.materials).index(bm_)
+    on = [p.material_index == slot for p in box.data.polygons]
+    check("bucket paints one face", n == 1 and cells[top] == 2 and on.count(True) == 1 and on[top], f"{n} {cells} {on}")
+    check("unpainted faces stay off the atlas", box.data.materials[0] is None and slot == 1)
+    check("bucket picks the swatch under the mouse", bucket.pick(bm_, box, top) == 2 and bucket.pick(bm_, box, (top + 1) % 6) == -1)
+
+    n = bucket.paint(bm_, box, top, "PIECE", math.radians(45.0), index=1)
+    cells = face_cells(box, 4)
+    on = [p.material_index == slot for p in box.data.polygons]
+    check("piece fill stops at a sharp bend", n == 1 and cells[top] == 1 and on.count(True) == 1)
+    n = bucket.paint(bm_, box, top, "PIECE", math.radians(120.0), index=3)
+    on = [p.material_index == slot for p in box.data.polygons]
+    check("piece fill spreads past gentle bends", n == 6 and all(on) and set(face_cells(box, 4)) == {3})
+    bucket.paint(bm_, box, top, "FACE", index=0)
+    side = next(i for i in range(6) if i != top and abs(box.data.polygons[i].normal.z) < 0.1)
+    n = bucket.paint(bm_, box, side, "COLOUR", index=2)
+    cells = face_cells(box, 4)
+    check("same colour fill leaves other colours", n == 5 and cells[top] == 0 and cells.count(2) == 5, str(cells))
+    n = bucket.paint(bm_, box, top, "LINKED", index=1)
+    check("linked fill takes the whole part", n == 6 and set(face_cells(box, 4)) == {1})
+
+    # mirrored half: only x > 0 is real geometry
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.mesh.primitive_cube_add(size=2.0, location=(31.0, 500.0, 0.0))
+    half = bpy.context.active_object
+    half.location = (30.0, 500.0, 0.0)
+    for v in half.data.vertices:
+        v.co.x += 1.0
+    half.modifiers.new("Mirror", "MIRROR")
+    bpy.context.view_layer.update()
+    real_obj, real = bucket.cast(bpy.context, Vector((31.0, 500.0, 10.0)), down)
+    mirror_obj, mirrored = bucket.cast(bpy.context, Vector((29.0, 500.0, 10.0)), down)
+    check("bucket reaches the mirrored half", real_obj == half and mirror_obj == half and real == mirrored and real >= 0, f"{real} {mirrored}")
+    check("mirror reflections listed", len(bucket.mirror_matrices(half)) == 2 and len(bucket.mirror_matrices(box)) == 1)
+
+    # edit mode
+    bpy.ops.object.select_all(action="DESELECT")
+    box.select_set(True)
+    bpy.context.view_layer.objects.active = box
+    bpy.ops.object.mode_set(mode="EDIT")
+    obj_hit, etop = bucket.cast(bpy.context, Vector((20.0, 500.0, 10.0)), down)
+    n = bucket.paint(bm_, box, etop, "FACE", index=3) if obj_hit else 0
+    blocked, _f = bucket.cast(bpy.context, Vector((31.0, 500.0, 10.0)), down)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    cells = face_cells(box, 4)
+    check("bucket works in edit mode", obj_hit == box and etop == top and n == 1 and cells[top] == 3 and cells.count(1) == 5, str(cells))
+    check("edit mode ignores meshes not being edited", blocked is None)
+    check("bucket tool and settings registered", hasattr(scene, "palette_atlas_fill") and scene.palette_atlas_fill == "PIECE" and hasattr(bpy.ops.palette_atlas, "bucket_toggle"))
+    bpy.ops.object.select_all(action="DESELECT")
+    cube.select_set(True)
+    bpy.context.view_layer.objects.active = cube
+    scene.palette_atlas_material = mat
+
     # every icon named in the panel exists
     icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
     src = open(r"D:\AI Development\blender-atlas-plugin\palette_atlas\ui.py", encoding="utf-8").read()
