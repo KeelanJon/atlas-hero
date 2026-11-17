@@ -203,7 +203,7 @@ def register():
         name="Viewport Palette",
         description="Show the swatches in the 3D viewport, where a click on a swatch picks it "
         "and, in Edit Mode, paints the selected faces",
-        default=True,
+        default=False,
         update=_redraw_viewports,
     )
     bpy.types.Scene.palette_atlas_material = PointerProperty(

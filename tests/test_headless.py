@@ -457,7 +457,7 @@ def main():
     check("custom gradient survives save and load", "shadow_color" in saved[0] and "shadow_color" not in saved[1] and lw[0].use_custom_ramp and lw[0].shadow_color[0] > 0.99 and lw[0].shadow_color[1] < 0.01 and not lw[1].use_custom_ramp, str(lw[0].shadow_color[:]))
     cw.use_custom_ramp = False
     check("turning custom off restores automatic", all(abs(a - b) < 0.02 for a, b in zip(pixel(bs.base_image, 2, yy), auto_left)))
-    check("viewport palette is on by default", scene.palette_atlas_show_palette is True)
+    check("viewport palette is off by default", scene.palette_atlas_show_palette is False)
 
     # --- viewport palette layout
     from palette_atlas import viewport

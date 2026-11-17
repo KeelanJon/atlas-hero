@@ -70,6 +70,7 @@ def setup():
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj)
         bpy.ops.palette_atlas.new_atlas(name="Bucket", grid="4", resolution="64")
+        bpy.context.scene.palette_atlas_show_palette = True  # off by default; a palette click is tested below
         bpy.ops.mesh.primitive_cube_add(size=2.0)
         bpy.context.active_object.name = "Box"
         space = area.spaces.active
