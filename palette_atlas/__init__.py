@@ -22,6 +22,14 @@ def _restore_images(_dummy=None):
             atlas.rebuild(mat)
 
 
+@persistent
+def _redraw_after_undo(_scene=None, _dummy=None):
+    """Undo and redo put swatch values back without redrawing the textures, so redraw them here."""
+    for mat in bpy.data.materials:
+        if mat.palette_atlas.is_atlas:
+            atlas.rebuild(mat)
+
+
 def register():
     props.register()
     icons.register()
@@ -29,9 +37,13 @@ def register():
     ui.register()
     viewport.register()
     bpy.app.handlers.load_post.append(_restore_images)
+    bpy.app.handlers.undo_post.append(_redraw_after_undo)
+    bpy.app.handlers.redo_post.append(_redraw_after_undo)
 
 
 def unregister():
+    bpy.app.handlers.redo_post.remove(_redraw_after_undo)
+    bpy.app.handlers.undo_post.remove(_redraw_after_undo)
     bpy.app.handlers.load_post.remove(_restore_images)
     viewport.unregister()
     ui.unregister()
