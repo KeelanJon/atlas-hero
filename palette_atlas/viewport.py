@@ -3,6 +3,9 @@
 Blender's panels cannot make a picture clickable, so the palette is a gizmo that
 draws itself and answers the mouse. A click runs the same operator as before:
 make the swatch active and, in Edit Mode, paint the selected faces.
+
+The same palette also pops up under the mouse on a hotkey (Shift Q), so a swatch
+can be changed without leaving the model.
 """
 
 import math
@@ -125,6 +128,17 @@ def layout_for(context):
     return lay, settings
 
 
+def popup_layout(groups, x, y, width, height, scale=1.0):
+    """The palette centred on a point of a region width x height pixels, kept inside it."""
+    margin = MARGIN * scale
+    room = height - 2 * margin
+    lay = build_layout(groups, 0, 0, room, scale)
+    w, h = lay.bounds[2], lay.bounds[3]
+    left = min(max(x - w / 2, margin), max(margin, width - w - margin))
+    bottom = min(max(y - h / 2, margin), max(margin, height - h - margin))
+    return build_layout(groups, left, bottom, room, scale)
+
+
 def _strip(swatch, settings):
     """Display colours up a tile, shadow at the bottom to light at the top."""
     ends = atlas.swatch_ends(swatch, settings)
@@ -160,6 +174,71 @@ def _frame(rect, grow, width):
     )
 
 
+def draw_palette(lay, settings, hover, scale, opacity=0.9):
+    """Draw the palette of a layout in region pixels: background, gradient tiles, frames and names."""
+    swatches = settings.swatches
+    gpu.state.depth_test_set("NONE")
+    gpu.state.blend_set("ALPHA")
+    flat = gpu.shader.from_builtin("UNIFORM_COLOR")
+    flat.bind()
+    _rects(flat, [lay.bounds], (0.09, 0.09, 0.1, opacity))
+
+    # The gradients go to the screen as one small texture: a column per swatch,
+    # shadow at the bottom. Texture filtering does the blending.
+    order = list(lay.tiles)
+    strips = [_strip(swatches[index], settings) for index in order]
+    key = tuple(id(strip) for strip in strips)
+    if _texture.get("key") != key:
+        data = [c for step in range(STEPS) for strip in strips for c in strip[step]]
+        if bpy.app.version < (5, 0, 0):
+            # Before 5.0 the viewport converts texture colours for display itself.
+            data = [c if n % 4 == 3 else float(atlas.srgb_to_linear(c)) for n, c in enumerate(data)]
+        _texture["key"] = key
+        _texture["strips"] = strips  # keeps the ids in key alive
+        _texture["tex"] = gpu.types.GPUTexture(
+            (len(order), STEPS), format="RGBA16F", data=gpu.types.Buffer("FLOAT", len(data), data)
+        )
+    verts, coords, indices = [], [], []
+    v0, v1 = 0.5 / STEPS, 1.0 - 0.5 / STEPS
+    for n, index in enumerate(order):
+        x0, y0, x1, y1 = lay.tiles[index]
+        u = (n + 0.5) / len(order)
+        base = len(verts)
+        verts.extend(((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+        coords.extend(((u, v0), (u, v0), (u, v1), (u, v1)))
+        indices.extend(((base, base + 1, base + 2), (base, base + 2, base + 3)))
+    image = gpu.shader.from_builtin("IMAGE")
+    image.bind()
+    image.uniform_sampler("image", _texture["tex"])
+    # Blending is off for the tiles: with it on, the edge shared by a tile's two triangles shows as a seam.
+    gpu.state.blend_set("NONE")
+    batch_for_shader(image, "TRIS", {"pos": verts, "texCoord": coords}, indices=indices).draw(image)
+    gpu.state.blend_set("ALPHA")
+
+    flat.bind()
+    line = max(1.0, round(2 * scale))
+    if hover in lay.tiles and hover != settings.active_index:
+        _rects(flat, _frame(lay.tiles[hover], line, line), (1.0, 1.0, 1.0, 0.55))
+    if settings.active_index in lay.tiles:
+        rect = lay.tiles[settings.active_index]
+        _rects(flat, _frame(rect, 2 * line, line), (0.09, 0.09, 0.1, 1.0))
+        _rects(flat, _frame(rect, line, line), (1.0, 1.0, 1.0, 1.0))
+    gpu.state.blend_set("NONE")
+
+    font = 0
+    blf.size(font, 10 * scale)
+    blf.color(font, 0.62, 0.62, 0.65, 1.0)
+    for text, x, y in lay.headings:
+        blf.position(font, x, y, 0)
+        blf.draw(font, text)
+    shown = hover if hover in lay.tiles else settings.active_index
+    if 0 <= shown < len(swatches):
+        blf.size(font, 12 * scale)
+        blf.color(font, 1.0, 1.0, 1.0, 1.0)
+        blf.position(font, lay.name_pos[0], lay.name_pos[1], 0)
+        blf.draw(font, swatches[shown].name)
+
+
 class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
     bl_idname = "PALETTE_ATLAS_GT_palette"
 
@@ -184,70 +263,8 @@ class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
         lay, settings = layout_for(context)
         if lay is None:
             return
-        scale = context.preferences.system.ui_scale
-        swatches = settings.swatches
         hover = getattr(self, "hover", -1) if self.is_highlight else -1
-
-        gpu.state.depth_test_set("NONE")
-        gpu.state.blend_set("ALPHA")
-        flat = gpu.shader.from_builtin("UNIFORM_COLOR")
-        flat.bind()
-        _rects(flat, [lay.bounds], (0.09, 0.09, 0.1, 0.9))
-
-        # The gradients go to the screen as one small texture: a column per swatch,
-        # shadow at the bottom. Texture filtering does the blending.
-        order = list(lay.tiles)
-        strips = [_strip(swatches[index], settings) for index in order]
-        key = tuple(id(strip) for strip in strips)
-        if _texture.get("key") != key:
-            data = [c for step in range(STEPS) for strip in strips for c in strip[step]]
-            if bpy.app.version < (5, 0, 0):
-                # Before 5.0 the viewport converts texture colours for display itself.
-                data = [c if n % 4 == 3 else float(atlas.srgb_to_linear(c)) for n, c in enumerate(data)]
-            _texture["key"] = key
-            _texture["strips"] = strips  # keeps the ids in key alive
-            _texture["tex"] = gpu.types.GPUTexture(
-                (len(order), STEPS), format="RGBA16F", data=gpu.types.Buffer("FLOAT", len(data), data)
-            )
-        verts, coords, indices = [], [], []
-        v0, v1 = 0.5 / STEPS, 1.0 - 0.5 / STEPS
-        for n, index in enumerate(order):
-            x0, y0, x1, y1 = lay.tiles[index]
-            u = (n + 0.5) / len(order)
-            base = len(verts)
-            verts.extend(((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
-            coords.extend(((u, v0), (u, v0), (u, v1), (u, v1)))
-            indices.extend(((base, base + 1, base + 2), (base, base + 2, base + 3)))
-        image = gpu.shader.from_builtin("IMAGE")
-        image.bind()
-        image.uniform_sampler("image", _texture["tex"])
-        # Blending is off for the tiles: with it on, the edge shared by a tile's two triangles shows as a seam.
-        gpu.state.blend_set("NONE")
-        batch_for_shader(image, "TRIS", {"pos": verts, "texCoord": coords}, indices=indices).draw(image)
-        gpu.state.blend_set("ALPHA")
-
-        flat.bind()
-        line = max(1.0, round(2 * scale))
-        if hover in lay.tiles and hover != settings.active_index:
-            _rects(flat, _frame(lay.tiles[hover], line, line), (1.0, 1.0, 1.0, 0.55))
-        if settings.active_index in lay.tiles:
-            rect = lay.tiles[settings.active_index]
-            _rects(flat, _frame(rect, 2 * line, line), (0.09, 0.09, 0.1, 1.0))
-            _rects(flat, _frame(rect, line, line), (1.0, 1.0, 1.0, 1.0))
-        gpu.state.blend_set("NONE")
-
-        font = 0
-        blf.size(font, 10 * scale)
-        blf.color(font, 0.62, 0.62, 0.65, 1.0)
-        for text, x, y in lay.headings:
-            blf.position(font, x, y, 0)
-            blf.draw(font, text)
-        shown = hover if hover in lay.tiles else settings.active_index
-        if 0 <= shown < len(swatches):
-            blf.size(font, 12 * scale)
-            blf.color(font, 1.0, 1.0, 1.0, 1.0)
-            blf.position(font, lay.name_pos[0], lay.name_pos[1], 0)
-            blf.draw(font, swatches[shown].name)
+        draw_palette(lay, settings, hover, context.preferences.system.ui_scale)
 
 
 class PALETTE_ATLAS_GGT_palette(bpy.types.GizmoGroup):
@@ -270,15 +287,119 @@ class PALETTE_ATLAS_GGT_palette(bpy.types.GizmoGroup):
         self.gizmos.new(PALETTE_ATLAS_GT_palette.bl_idname)
 
 
-classes = (PALETTE_ATLAS_GT_palette, PALETTE_ATLAS_GGT_palette)
+# ---------------------------------------------------------------- palette at the cursor
+
+# The open popup: {"region": pointer of the region it is in, "lay": Layout, "hover": swatch index}. One at a time.
+_popup = {}
+_keymaps = []
+DRAG = 12  # pixels the mouse must travel for a key release to count as a choice
+
+
+def popup_open():
+    return bool(_popup)
+
+
+def _draw_popup():
+    context = bpy.context
+    if not _popup or context.region is None or context.region.as_pointer() != _popup["region"]:
+        return
+    mat = active_atlas(context)
+    if mat is None or not mat.palette_atlas.swatches:
+        return
+    draw_palette(_popup["lay"], mat.palette_atlas, _popup["hover"], context.preferences.system.ui_scale, opacity=0.96)
+
+
+class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
+    """Show the swatches under the mouse. Click a swatch, or hold the key, move to a swatch and let go"""
+
+    bl_idname = "palette_atlas.popup"
+    bl_label = "Palette at Cursor"
+
+    @classmethod
+    def poll(cls, context):
+        mat = active_atlas(context)
+        return (
+            mat is not None
+            and len(mat.palette_atlas.swatches) > 0
+            and context.mode in {"OBJECT", "EDIT_MESH"}
+            and context.area is not None
+            and context.area.type == "VIEW_3D"
+            and context.region is not None
+            and context.region.type == "WINDOW"
+        )
+
+    def invoke(self, context, event):
+        if _popup:
+            return {"CANCELLED"}
+        region = context.region
+        settings = active_atlas(context).palette_atlas
+        self._start = (event.mouse_region_x, event.mouse_region_y)
+        self._key = event.type
+        self._held = event.value == "PRESS" and event.type not in {"LEFTMOUSE", "RIGHTMOUSE", "MIDDLEMOUSE"}
+        _popup["region"] = region.as_pointer()
+        _popup["lay"] = popup_layout(
+            swatch_groups(settings.swatches), *self._start, region.width, region.height,
+            context.preferences.system.ui_scale,
+        )
+        hit = _popup["lay"].hit(*self._start)
+        _popup["hover"] = -1 if hit is None else hit
+        self._handle = bpy.types.SpaceView3D.draw_handler_add(_draw_popup, (), "WINDOW", "POST_PIXEL")
+        context.window_manager.modal_handler_add(self)
+        region.tag_redraw()
+        return {"RUNNING_MODAL"}
+
+    def _close(self, context, index=-1):
+        bpy.types.SpaceView3D.draw_handler_remove(self._handle, "WINDOW")
+        _popup.clear()
+        context.region.tag_redraw()
+        if index >= 0:
+            bpy.ops.palette_atlas.swatch_click(index=index)
+            return {"FINISHED"}
+        return {"CANCELLED"}
+
+    def modal(self, context, event):
+        if not _popup:
+            return {"CANCELLED"}
+        pos = (event.mouse_region_x, event.mouse_region_y)
+        hit = _popup["lay"].hit(*pos)
+        hover = -1 if hit is None else hit
+        if hover != _popup["hover"]:
+            _popup["hover"] = hover
+            context.region.tag_redraw()
+
+        if event.type == "LEFTMOUSE" and event.value == "PRESS":
+            return self._close(context, hover)
+        if event.type in {"RIGHTMOUSE", "ESC"} and event.value == "PRESS":
+            return self._close(context)
+        if event.type == self._key and event.value == "RELEASE" and self._held:
+            self._held = False
+            moved = abs(pos[0] - self._start[0]) + abs(pos[1] - self._start[1]) > DRAG
+            # A quick tap leaves the palette open for a click; a hold-and-move chooses on release.
+            if moved:
+                return self._close(context, hover)
+        elif event.type == self._key and event.value == "PRESS" and not self._held:
+            return self._close(context)
+        return {"RUNNING_MODAL"}
+
+
+classes = (PALETTE_ATLAS_GT_palette, PALETTE_ATLAS_GGT_palette, PALETTE_ATLAS_OT_popup)
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
+    keyconfig = bpy.context.window_manager.keyconfigs.addon
+    if keyconfig is not None:  # there is none when Blender runs without a window
+        keymap = keyconfig.keymaps.new(name="3D View", space_type="VIEW_3D")
+        item = keymap.keymap_items.new(PALETTE_ATLAS_OT_popup.bl_idname, "Q", "PRESS", shift=True)
+        _keymaps.append((keymap, item))
 
 
 def unregister():
+    for keymap, item in _keymaps:
+        keymap.keymap_items.remove(item)
+    _keymaps.clear()
+    _popup.clear()
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
     _strips.clear()

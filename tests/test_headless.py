@@ -656,6 +656,16 @@ def main():
     bpy.context.view_layer.objects.active = cube
     scene.palette_atlas_material = mat
 
+    # --- palette at the cursor
+    pg = {"Metal": [0, 1, 2], "Cloth": [3, 4, 5, 6, 7]}
+    pop = viewport.popup_layout(pg, 600, 400, 1200, 800, 1.0)
+    cx, cy = (pop.bounds[0] + pop.bounds[2]) / 2, (pop.bounds[1] + pop.bounds[3]) / 2
+    check("popup palette is centred on the mouse", abs(cx - 600) < 1 and abs(cy - 400) < 1 and len(pop.tiles) == 8, f"{cx} {cy}")
+    corner = viewport.popup_layout(pg, 2, 798, 1200, 800, 1.0)
+    check("popup palette stays inside the viewport", corner.bounds[0] >= 0 and corner.bounds[3] <= 800 and corner.bounds[1] >= 0 and corner.bounds[2] <= 1200, str(corner.bounds))
+    check("popup palette can be hit", pop.hit(*[(a + b) / 2 for a, b in zip(pop.tiles[4][:2], pop.tiles[4][2:])]) == 4 and pop.hit(5, 5) is None)
+    check("popup operator registered", hasattr(bpy.types, "PALETTE_ATLAS_OT_popup") and not viewport.popup_open())
+
     # every icon named in the panel exists
     icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
     src = open(r"D:\AI Development\blender-atlas-plugin\palette_atlas\ui.py", encoding="utf-8").read()

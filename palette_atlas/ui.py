@@ -112,6 +112,7 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         space = context.space_data
         if scene.palette_atlas_show_palette and space is not None and not getattr(space, "show_gizmo", True):
             _heading(layout, "Viewport palette is hidden: gizmos are off")
+        _heading(layout, "Shift Q in the viewport: swatches at the mouse")
 
     def _paint(self, layout, context):
         edit = context.mode == "EDIT_MESH"

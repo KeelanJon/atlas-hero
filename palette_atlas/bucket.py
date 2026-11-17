@@ -18,7 +18,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 from . import atlas
-from .ops import _close_bmesh, _ensure_slot, _map_faces, _open_bmesh
+from .ops import _bucket_active, _close_bmesh, _ensure_slot, _map_faces, _open_bmesh
 from .props import active_atlas
 
 TOOL_ID = "palette_atlas.bucket"
@@ -334,7 +334,8 @@ class _BucketTool:
         "Colour the model with the active swatch.\n"
         "Click: fill the region under the mouse.\n"
         "Shift click or drag: paint single faces.\n"
-        "Ctrl click: pick the swatch under the mouse"
+        "Ctrl click: pick the swatch under the mouse.\n"
+        "Shift Q: show the swatches under the mouse"
     )
     bl_icon = "brush.paint_texture.fill"
     bl_cursor = "PAINT_BRUSH"
@@ -377,11 +378,7 @@ class PALETTE_ATLAS_WT_bucket_edit(_BucketTool, bpy.types.WorkSpaceTool):
 
 def tool_active(context):
     """True when the Paint Bucket is the active tool of this viewport."""
-    try:
-        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
-    except (AttributeError, TypeError):
-        return False
-    return tool is not None and tool.idname == TOOL_ID
+    return _bucket_active(context)
 
 
 classes = (PALETTE_ATLAS_OT_bucket, PALETTE_ATLAS_OT_bucket_toggle)

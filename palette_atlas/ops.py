@@ -472,8 +472,17 @@ class PALETTE_ATLAS_OT_assign(_AtlasOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _bucket_active(context):
+    """True when the Paint Bucket is the active tool: then the model is painted by clicking on it."""
+    try:
+        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
+    except (AttributeError, TypeError):
+        return False
+    return tool is not None and tool.idname == "palette_atlas.bucket"
+
+
 class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
-    """Make this swatch active. In Edit Mode, also map the selected faces onto it"""
+    """Make this swatch active. In Edit Mode, also map the selected faces onto it, unless the Paint Bucket is in use"""
 
     bl_idname = "palette_atlas.swatch_click"
     bl_label = "Swatch"
@@ -484,7 +493,8 @@ class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         mat = active_atlas(context)
-        action = "Click to colour the selected faces" if context.mode == "EDIT_MESH" else "Click to make it active"
+        paints = context.mode == "EDIT_MESH" and not _bucket_active(context)
+        action = "Click to colour the selected faces" if paints else "Click to make it active"
         if mat is not None and 0 <= properties.index < len(mat.palette_atlas.swatches):
             return f"{mat.palette_atlas.swatches[properties.index].name}. {action}"
         return action
@@ -495,7 +505,7 @@ class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
         if not 0 <= self.index < len(settings.swatches):
             return {"CANCELLED"}
         settings.active_index = self.index
-        if context.mode == "EDIT_MESH":
+        if context.mode == "EDIT_MESH" and not _bucket_active(context):
             _assign(context, mat, self.index)
         return {"FINISHED"}
 
