@@ -269,7 +269,7 @@ class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
 
 class PALETTE_ATLAS_GGT_palette(bpy.types.GizmoGroup):
     bl_idname = "PALETTE_ATLAS_GGT_palette"
-    bl_label = "Palette Atlas Swatches"
+    bl_label = "Atlas Hero Swatches"
     bl_space_type = "VIEW_3D"
     bl_region_type = "WINDOW"
     bl_options = {"PERSISTENT"}

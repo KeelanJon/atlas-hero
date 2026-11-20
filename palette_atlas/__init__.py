@@ -1,4 +1,4 @@
-"""Palette Atlas: colour atlas PBR texturing for low poly models.
+"""Atlas Hero: colour atlas PBR texturing for low poly models.
 
 One small texture holds every colour as a swatch. Faces are coloured by moving
 their UVs onto a swatch, so changing a swatch recolours every face mapped to it.

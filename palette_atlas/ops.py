@@ -1270,7 +1270,7 @@ class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
             with open(self.filepath, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if data.get("format") != "palette_atlas":
-                raise ValueError("not a Palette Atlas file")
+                raise ValueError("not an Atlas Hero palette file")
             grid = int(data["grid"])
             resolution = int(data["resolution"])
             swatches = list(data["swatches"])

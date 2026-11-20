@@ -358,7 +358,7 @@ class _BucketTool:
         scene = context.scene
         mat = active_atlas(context)
         if mat is None:
-            layout.label(text="Choose an atlas in the Palette Atlas tab", icon="INFO")
+            layout.label(text="Choose an atlas in the Atlas Hero tab", icon="INFO")
             return
         settings = mat.palette_atlas
         if 0 <= settings.active_index < len(settings.swatches):

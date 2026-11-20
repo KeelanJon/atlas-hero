@@ -1,4 +1,4 @@
-"""Sidebar panel: 3D Viewport > N > Palette Atlas.
+"""Sidebar panel: 3D Viewport > N > Atlas Hero.
 
 One page, in the order of work: pick a swatch, paint, tune the swatch, shade.
 Picking and editing a colour sit together because that is the loop used most.
@@ -48,11 +48,11 @@ class PALETTE_ATLAS_UL_variants(bpy.types.UIList):
 
 
 class PALETTE_ATLAS_PT_main(bpy.types.Panel):
-    bl_label = "Palette Atlas"
+    bl_label = "Atlas Hero"
     bl_idname = "PALETTE_ATLAS_PT_main"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Palette Atlas"
+    bl_category = "Atlas Hero"
 
     def draw(self, context):
         layout = self.layout
