@@ -21,7 +21,7 @@ from . import atlas
 from .ops import _bucket_active, _close_bmesh, _ensure_slot, _map_faces, _open_bmesh
 from .props import active_atlas
 
-TOOL_ID = "palette_atlas.bucket"
+TOOL_ID = "atlas_hero.bucket"
 
 FILL_ITEMS = [
     ("PIECE", "Piece", "Fill the plate or rim under the mouse: it stops at seams, sharp edges and bends"),
@@ -189,7 +189,7 @@ def region_faces(start, fill, angle, uv_layer, slots, grid):
 
 def paint(mat, obj, face_index, fill="PIECE", angle=math.radians(45.0), index=None):
     """Fill from one face of an object with a swatch. Returns the number of faces painted."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     index = settings.active_index if index is None else index
     if not 0 <= index < len(settings.swatches):
         return 0
@@ -214,7 +214,7 @@ def paint(mat, obj, face_index, fill="PIECE", angle=math.radians(45.0), index=No
 
 def pick(mat, obj, face_index):
     """Swatch index a face is on, or -1 when it is not on this atlas or sits on an empty cell."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     mesh = obj.data
     bm = _open_bmesh(mesh)
     bm.faces.ensure_lookup_table()
@@ -230,10 +230,10 @@ def pick(mat, obj, face_index):
 # ---------------------------------------------------------------- operator and tool
 
 
-class PALETTE_ATLAS_OT_bucket(bpy.types.Operator):
+class ATLAS_HERO_OT_bucket(bpy.types.Operator):
     """Colour the model under the mouse with the active swatch"""
 
-    bl_idname = "palette_atlas.bucket"
+    bl_idname = "atlas_hero.bucket"
     bl_label = "Paint Bucket"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -252,7 +252,7 @@ class PALETTE_ATLAS_OT_bucket(bpy.types.Operator):
         mat = active_atlas(context)
         return (
             mat is not None
-            and len(mat.palette_atlas.swatches) > 0
+            and len(mat.atlas_hero.swatches) > 0
             and context.mode in {"OBJECT", "EDIT_MESH"}
             and context.area is not None
             and context.area.type == "VIEW_3D"
@@ -272,8 +272,8 @@ class PALETTE_ATLAS_OT_bucket(bpy.types.Operator):
             return 0
         self._last = (obj.name, face)
         scene = context.scene
-        fill = "FACE" if self.action == "FACE" else scene.palette_atlas_fill
-        count = paint(active_atlas(context), obj, face, fill, scene.palette_atlas_fill_angle)
+        fill = "FACE" if self.action == "FACE" else scene.atlas_hero_fill
+        count = paint(active_atlas(context), obj, face, fill, scene.atlas_hero_fill_angle)
         self._painted += count
         return count
 
@@ -288,7 +288,7 @@ class PALETTE_ATLAS_OT_bucket(bpy.types.Operator):
             if index < 0:
                 self.report({"INFO"}, "Nothing coloured from this atlas under the mouse")
                 return {"CANCELLED"}
-            mat.palette_atlas.active_index = index
+            mat.atlas_hero.active_index = index
             return {"FINISHED"}
         self._paint(context, event)
         if self.action == "FACE":
@@ -305,10 +305,10 @@ class PALETTE_ATLAS_OT_bucket(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
 
-class PALETTE_ATLAS_OT_bucket_toggle(bpy.types.Operator):
+class ATLAS_HERO_OT_bucket_toggle(bpy.types.Operator):
     """Switch the Paint Bucket tool on, to colour the model by clicking on it. Click again to go back to selecting"""
 
-    bl_idname = "palette_atlas.bucket_toggle"
+    bl_idname = "atlas_hero.bucket_toggle"
     bl_label = "Paint Bucket"
 
     @classmethod
@@ -341,14 +341,14 @@ class _BucketTool:
     bl_cursor = "PAINT_BRUSH"
     bl_widget = None
     bl_keymap = (
-        ("palette_atlas.bucket", {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": [("action", "FILL")]}),
+        ("atlas_hero.bucket", {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": [("action", "FILL")]}),
         (
-            "palette_atlas.bucket",
+            "atlas_hero.bucket",
             {"type": "LEFTMOUSE", "value": "PRESS", "shift": True},
             {"properties": [("action", "FACE")]},
         ),
         (
-            "palette_atlas.bucket",
+            "atlas_hero.bucket",
             {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True},
             {"properties": [("action", "PICK")]},
         ),
@@ -360,19 +360,19 @@ class _BucketTool:
         if mat is None:
             layout.label(text="Choose an atlas in the Atlas Hero tab", icon="INFO")
             return
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         if 0 <= settings.active_index < len(settings.swatches):
             layout.label(text=settings.swatches[settings.active_index].name, icon="BRUSH_DATA")
-        layout.prop(scene, "palette_atlas_fill", text="Fill")
-        if scene.palette_atlas_fill == "PIECE":
-            layout.prop(scene, "palette_atlas_fill_angle", text="Bend")
+        layout.prop(scene, "atlas_hero_fill", text="Fill")
+        if scene.atlas_hero_fill == "PIECE":
+            layout.prop(scene, "atlas_hero_fill_angle", text="Bend")
 
 
-class PALETTE_ATLAS_WT_bucket_object(_BucketTool, bpy.types.WorkSpaceTool):
+class ATLAS_HERO_WT_bucket_object(_BucketTool, bpy.types.WorkSpaceTool):
     bl_context_mode = "OBJECT"
 
 
-class PALETTE_ATLAS_WT_bucket_edit(_BucketTool, bpy.types.WorkSpaceTool):
+class ATLAS_HERO_WT_bucket_edit(_BucketTool, bpy.types.WorkSpaceTool):
     bl_context_mode = "EDIT_MESH"
 
 
@@ -381,15 +381,15 @@ def tool_active(context):
     return _bucket_active(context)
 
 
-classes = (PALETTE_ATLAS_OT_bucket, PALETTE_ATLAS_OT_bucket_toggle)
-tools = (PALETTE_ATLAS_WT_bucket_object, PALETTE_ATLAS_WT_bucket_edit)
+classes = (ATLAS_HERO_OT_bucket, ATLAS_HERO_OT_bucket_toggle)
+tools = (ATLAS_HERO_WT_bucket_object, ATLAS_HERO_WT_bucket_edit)
 
 
 def register():
-    bpy.types.Scene.palette_atlas_fill = EnumProperty(
+    bpy.types.Scene.atlas_hero_fill = EnumProperty(
         name="Fill", description="How far a click with the Paint Bucket spreads", items=FILL_ITEMS, default="PIECE"
     )
-    bpy.types.Scene.palette_atlas_fill_angle = FloatProperty(
+    bpy.types.Scene.atlas_hero_fill_angle = FloatProperty(
         name="Bend",
         description="A piece stops where the surface bends by more than this",
         subtype="ANGLE",
@@ -408,5 +408,5 @@ def unregister():
         bpy.utils.unregister_tool(tool)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
-    del bpy.types.Scene.palette_atlas_fill_angle
-    del bpy.types.Scene.palette_atlas_fill
+    del bpy.types.Scene.atlas_hero_fill_angle
+    del bpy.types.Scene.atlas_hero_fill

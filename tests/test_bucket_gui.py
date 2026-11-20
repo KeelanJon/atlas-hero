@@ -12,10 +12,10 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Euler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import palette_atlas
-from palette_atlas import atlas, bucket, viewport
+import atlas_hero
+from atlas_hero import atlas, bucket, viewport
 
-palette_atlas.register()
+atlas_hero.register()
 bpy.context.preferences.view.show_splash = False
 state = {}
 results = []
@@ -44,13 +44,13 @@ def sim(kind, value, pos, **mods):
 
 
 def settings():
-    return bpy.context.scene.palette_atlas_material.palette_atlas
+    return bpy.context.scene.atlas_hero_material.atlas_hero
 
 
 def cells():
     """Swatch index per face of the cube, or None for faces not on the atlas."""
     cube = bpy.data.objects["Box"]
-    mat = bpy.context.scene.palette_atlas_material
+    mat = bpy.context.scene.atlas_hero_material
     slots = atlas.material_slots(cube.data, mat)
     uv = cube.data.uv_layers.active
     out = []
@@ -69,8 +69,8 @@ def setup():
     with override():
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj)
-        bpy.ops.palette_atlas.new_atlas(name="Bucket", grid="4", resolution="64")
-        bpy.context.scene.palette_atlas_show_palette = True  # off by default; a palette click is tested below
+        bpy.ops.atlas_hero.new_atlas(name="Bucket", grid="4", resolution="64")
+        bpy.context.scene.atlas_hero_show_palette = True  # off by default; a palette click is tested below
         bpy.ops.mesh.primitive_cube_add(size=2.0)
         bpy.context.active_object.name = "Box"
         space = area.spaces.active
@@ -175,7 +175,7 @@ def check_empty():
     report("click on empty space does nothing", cells() == state["before_empty"])
     with override():
         bpy.ops.object.mode_set(mode="EDIT")
-        report("bucket stays available in edit mode", bpy.ops.palette_atlas.bucket.poll())
+        report("bucket stays available in edit mode", bpy.ops.atlas_hero.bucket.poll())
         bpy.ops.wm.tool_set_by_id(name=bucket.TOOL_ID)
     settings().active_index = 6
 

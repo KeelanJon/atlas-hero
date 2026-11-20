@@ -26,7 +26,7 @@ def _section(layout, idname, text, closed=False):
     return body
 
 
-class PALETTE_ATLAS_UL_swatches(bpy.types.UIList):
+class ATLAS_HERO_UL_swatches(bpy.types.UIList):
     """Swatches as rows: gradient, name, group. The whole row selects."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
@@ -40,16 +40,16 @@ class PALETTE_ATLAS_UL_swatches(bpy.types.UIList):
             sub.label(text=item.group)
 
 
-class PALETTE_ATLAS_UL_variants(bpy.types.UIList):
+class ATLAS_HERO_UL_variants(bpy.types.UIList):
     """Colour variants as rows. A click switches the palette; a double click renames."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index=0, flt_flag=0):
         layout.prop(item, "name", text="", emboss=False)
 
 
-class PALETTE_ATLAS_PT_main(bpy.types.Panel):
+class ATLAS_HERO_PT_main(bpy.types.Panel):
     bl_label = "Atlas Hero"
-    bl_idname = "PALETTE_ATLAS_PT_main"
+    bl_idname = "ATLAS_HERO_PT_main"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Atlas Hero"
@@ -59,36 +59,36 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         scene = context.scene
 
         row = layout.row(align=True)
-        row.prop(scene, "palette_atlas_material", text="")
-        row.operator("palette_atlas.build_palette", text="", icon="PRESET_NEW")
-        row.operator("palette_atlas.new_atlas", text="", icon="ADD")
-        row.operator("palette_atlas.import_json", text="", icon="FILE_FOLDER")
+        row.prop(scene, "atlas_hero_material", text="")
+        row.operator("atlas_hero.build_palette", text="", icon="PRESET_NEW")
+        row.operator("atlas_hero.new_atlas", text="", icon="ADD")
+        row.operator("atlas_hero.import_json", text="", icon="FILE_FOLDER")
 
         mat = active_atlas(context)
         if mat is None:
             col = layout.column()
             col.scale_y = 1.4
-            col.operator("palette_atlas.build_palette", icon="PRESET_NEW")
+            col.operator("atlas_hero.build_palette", icon="PRESET_NEW")
             _heading(layout, "Or add an empty atlas, or load one")
             return
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
 
         self._swatches(layout, context, settings)
         self._paint(layout, context)
 
-        body = _section(layout, "palette_atlas_swatch", "Swatch")
+        body = _section(layout, "atlas_hero_swatch", "Swatch")
         if body is not None:
             self._swatch(body, settings)
-        body = _section(layout, "palette_atlas_variants", "Variants")
+        body = _section(layout, "atlas_hero_variants", "Variants")
         if body is not None:
             self._variants(body, settings)
-        body = _section(layout, "palette_atlas_shade", "Shade")
+        body = _section(layout, "atlas_hero_shade", "Shade")
         if body is not None:
             self._shade(body, settings)
-        body = _section(layout, "palette_atlas_atlas", "Atlas", closed=True)
+        body = _section(layout, "atlas_hero_atlas", "Atlas", closed=True)
         if body is not None:
             self._atlas(body, settings)
-        body = _section(layout, "palette_atlas_export", "Check and Export", closed=True)
+        body = _section(layout, "atlas_hero_export", "Check and Export", closed=True)
         if body is not None:
             self._export(body, context)
 
@@ -98,19 +98,19 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         scene = context.scene
         row = layout.row()
         row.template_list(
-            "PALETTE_ATLAS_UL_swatches", "", settings, "swatches", settings, "active_index", rows=4, maxrows=7
+            "ATLAS_HERO_UL_swatches", "", settings, "swatches", settings, "active_index", rows=4, maxrows=7
         )
         col = row.column(align=True)
-        col.operator_menu_enum("palette_atlas.add_swatch", "preset", text="", icon="ADD")
-        col.operator("palette_atlas.remove_swatch", text="", icon="REMOVE")
+        col.operator_menu_enum("atlas_hero.add_swatch", "preset", text="", icon="ADD")
+        col.operator("atlas_hero.remove_swatch", text="", icon="REMOVE")
         col.separator()
-        col.operator("palette_atlas.move_swatch", text="", icon="TRIA_UP").direction = "UP"
-        col.operator("palette_atlas.move_swatch", text="", icon="TRIA_DOWN").direction = "DOWN"
+        col.operator("atlas_hero.move_swatch", text="", icon="TRIA_UP").direction = "UP"
+        col.operator("atlas_hero.move_swatch", text="", icon="TRIA_DOWN").direction = "DOWN"
         col.separator()
-        col.prop(scene, "palette_atlas_show_palette", text="", icon="COLOR")
+        col.prop(scene, "atlas_hero_show_palette", text="", icon="COLOR")
 
         space = context.space_data
-        if scene.palette_atlas_show_palette and space is not None and not getattr(space, "show_gizmo", True):
+        if scene.atlas_hero_show_palette and space is not None and not getattr(space, "show_gizmo", True):
             _heading(layout, "Viewport palette is hidden: gizmos are off")
         _heading(layout, "Shift Q in the viewport: swatches at the mouse")
 
@@ -120,25 +120,25 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         row = col.row(align=True)
         row.scale_y = 1.4
         row.operator(
-            "palette_atlas.assign",
+            "atlas_hero.assign",
             text="Paint Selected Faces" if edit else "Paint Whole Object",
             icon="MATERIAL",
         )
         active = bucket.tool_active(context)
         row = col.row(align=True)
         row.scale_y = 1.4
-        row.operator("palette_atlas.bucket_toggle", icon="BRUSH_DATA", depress=active)
+        row.operator("atlas_hero.bucket_toggle", icon="BRUSH_DATA", depress=active)
         if active:
             row = col.row(align=True)
-            row.prop(context.scene, "palette_atlas_fill", text="")
-            if context.scene.palette_atlas_fill == "PIECE":
-                row.prop(context.scene, "palette_atlas_fill_angle", text="Bend")
+            row.prop(context.scene, "atlas_hero_fill", text="")
+            if context.scene.atlas_hero_fill == "PIECE":
+                row.prop(context.scene, "atlas_hero_fill_angle", text="Bend")
         row = col.row(align=True)
-        row.operator("palette_atlas.pick_swatch", text="Pick", icon="EYEDROPPER")
-        row.operator("palette_atlas.select_faces", text="Select Same", icon="RESTRICT_SELECT_OFF")
+        row.operator("atlas_hero.pick_swatch", text="Pick", icon="EYEDROPPER")
+        row.operator("atlas_hero.select_faces", text="Select Same", icon="RESTRICT_SELECT_OFF")
         row = col.row(align=True)
-        row.operator("palette_atlas.auto_parts", icon="MOD_EXPLODE")
-        row.operator("palette_atlas.select_piece", icon="FACESEL")
+        row.operator("atlas_hero.auto_parts", icon="MOD_EXPLODE")
+        row.operator("atlas_hero.select_piece", icon="FACESEL")
         if active:
             _heading(layout, "Click fills. Shift paints faces. Ctrl picks")
 
@@ -168,22 +168,22 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
 
     def _variants(self, layout, settings):
         if not settings.variants:
-            layout.operator("palette_atlas.variant_add", icon="ADD")
+            layout.operator("atlas_hero.variant_add", icon="ADD")
             _heading(layout, "Other colourings of the same model")
             return
         row = layout.row()
         row.template_list(
-            "PALETTE_ATLAS_UL_variants", "", settings, "variants", settings, "active_variant", rows=2, maxrows=5
+            "ATLAS_HERO_UL_variants", "", settings, "variants", settings, "active_variant", rows=2, maxrows=5
         )
         col = row.column(align=True)
-        col.operator("palette_atlas.variant_add", text="", icon="ADD")
-        col.operator("palette_atlas.variant_remove", text="", icon="REMOVE")
+        col.operator("atlas_hero.variant_add", text="", icon="ADD")
+        col.operator("atlas_hero.variant_remove", text="", icon="REMOVE")
 
     def _shade(self, layout, settings):
         row = layout.row(align=True)
         row.scale_y = 1.4
-        row.operator("palette_atlas.auto_shade", icon="SHADING_RENDERED")
-        row.operator("palette_atlas.flatten", text="", icon="X")
+        row.operator("atlas_hero.auto_shade", icon="SHADING_RENDERED")
+        row.operator("atlas_hero.flatten", text="", icon="X")
 
         col = layout.column(align=True)
         col.use_property_split = True
@@ -193,30 +193,30 @@ class PALETTE_ATLAS_PT_main(bpy.types.Panel):
         col.prop(settings, "smooth")
 
         col = layout.column(align=True)
-        col.operator_menu_enum("palette_atlas.ramp", "mode", text="Ramp Direction", icon="NODE_TEXTURE")
+        col.operator_menu_enum("atlas_hero.ramp", "mode", text="Ramp Direction", icon="NODE_TEXTURE")
         row = col.row(align=True)
-        row.operator("palette_atlas.ramp_draw", text="Two Points", icon="IPO_LINEAR").mode = "TWO_POINT"
-        row.operator("palette_atlas.ramp_draw", text="Along Line", icon="GREASEPENCIL").mode = "STROKE"
+        row.operator("atlas_hero.ramp_draw", text="Two Points", icon="IPO_LINEAR").mode = "TWO_POINT"
+        row.operator("atlas_hero.ramp_draw", text="Along Line", icon="GREASEPENCIL").mode = "STROKE"
 
     def _atlas(self, layout, settings):
-        layout.operator("palette_atlas.adjust_colors", icon="COLOR")
+        layout.operator("atlas_hero.adjust_colors", icon="COLOR")
         row = layout.row(align=True)
         info = row.row()
         info.enabled = False
         info.label(text=f"{settings.grid} x {settings.grid} grid, {settings.resolution} px")
-        row.operator("palette_atlas.change_layout", text="Layout", icon="MESH_GRID")
+        row.operator("atlas_hero.change_layout", text="Layout", icon="MESH_GRID")
 
     def _export(self, layout, context):
         col = layout.column(align=True)
-        col.operator("palette_atlas.find_errors", icon="ERROR")
+        col.operator("atlas_hero.find_errors", icon="ERROR")
         if context.mode != "EDIT_MESH":
             _heading(layout, "Find Errors works in Edit Mode")
         col = layout.column(align=True)
-        col.operator("palette_atlas.export_textures", icon="EXPORT")
-        col.operator("palette_atlas.export_json", icon="FILE_TICK")
+        col.operator("atlas_hero.export_textures", icon="EXPORT")
+        col.operator("atlas_hero.export_json", icon="FILE_TICK")
 
 
-classes = (PALETTE_ATLAS_UL_swatches, PALETTE_ATLAS_UL_variants, PALETTE_ATLAS_PT_main)
+classes = (ATLAS_HERO_UL_swatches, ATLAS_HERO_UL_variants, ATLAS_HERO_PT_main)
 
 
 def register():

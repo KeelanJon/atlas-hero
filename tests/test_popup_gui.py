@@ -9,11 +9,11 @@ import traceback
 import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import palette_atlas
-from palette_atlas import atlas, viewport
+import atlas_hero
+from atlas_hero import atlas, viewport
 
 OUT = sys.argv[sys.argv.index("--") + 1]
-palette_atlas.register()
+atlas_hero.register()
 bpy.context.preferences.view.show_splash = False
 state = {}
 results = []
@@ -42,7 +42,7 @@ def sim(kind, value, pos, **mods):
 
 
 def settings():
-    return bpy.context.scene.palette_atlas_material.palette_atlas
+    return bpy.context.scene.atlas_hero_material.atlas_hero
 
 
 def centre():
@@ -57,8 +57,8 @@ def tile(index):
 
 def setup():
     with override():
-        bpy.ops.palette_atlas.new_atlas(name="Popup", grid="4", resolution="64")
-        bpy.context.scene.palette_atlas_show_palette = False  # only the popup is under test
+        bpy.ops.atlas_hero.new_atlas(name="Popup", grid="4", resolution="64")
+        bpy.context.scene.atlas_hero_show_palette = False  # only the popup is under test
     settings().active_index = 0
     sim("MOUSEMOVE", "NOTHING", centre())
 

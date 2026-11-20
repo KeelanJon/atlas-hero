@@ -84,7 +84,7 @@ def sync(settings):
 
 def switch(mat):
     """Make the variant at active_variant the live one."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     count = len(settings.variants)
     if not count:
         return
@@ -115,7 +115,7 @@ def add(mat, name):
 
     The first variant added also keeps the colours as they were, as "Original".
     """
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     with _Busy():
         if not settings.variants:
             original = settings.variants.add()
@@ -133,7 +133,7 @@ def add(mat, name):
 
 def remove(mat, index):
     """Remove a variant. Removing the live one shows its neighbour; removing the last keeps the colours."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     count = len(settings.variants)
     if not 0 <= index < count:
         return

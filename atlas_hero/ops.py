@@ -13,7 +13,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
-from . import atlas, parts, shade, variants
+from . import atlas, legacy, parts, shade, variants
 from .props import active_atlas
 
 GRID_ITEMS = [
@@ -64,11 +64,11 @@ def _add_swatch(settings, name, color, roughness, metallic, emission, alpha, gro
 
 def _create_atlas(context, name, grid, resolution):
     mat = bpy.data.materials.new(name)
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     settings.is_atlas = True
     settings.grid = grid
     settings.resolution = resolution
-    context.scene.palette_atlas_material = mat
+    context.scene.atlas_hero_material = mat
     return mat
 
 
@@ -113,10 +113,10 @@ class _AtlasOperator:
 # ---------------------------------------------------------------- atlas
 
 
-class PALETTE_ATLAS_OT_new_atlas(bpy.types.Operator):
+class ATLAS_HERO_OT_new_atlas(bpy.types.Operator):
     """Create a new atlas: one material and one small texture that holds every colour"""
 
-    bl_idname = "palette_atlas.new_atlas"
+    bl_idname = "atlas_hero.new_atlas"
     bl_label = "New Atlas"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -139,9 +139,9 @@ class PALETTE_ATLAS_OT_new_atlas(bpy.types.Operator):
         with atlas.suspend_updates():
             if self.starter:
                 for key in STARTER[: grid * grid]:
-                    _add_swatch(mat.palette_atlas, *PRESETS[key], group=PRESET_GROUPS[key])
+                    _add_swatch(mat.atlas_hero, *PRESETS[key], group=PRESET_GROUPS[key])
             else:
-                _add_swatch(mat.palette_atlas, *PRESETS["PLAIN"])
+                _add_swatch(mat.atlas_hero, *PRESETS["PLAIN"])
         atlas.rebuild(mat)
         return {"FINISHED"}
 
@@ -163,10 +163,10 @@ def _tones(color, count):
     return out
 
 
-class PALETTE_ATLAS_OT_build_palette(bpy.types.Operator):
+class ATLAS_HERO_OT_build_palette(bpy.types.Operator):
     """Build a palette from what the model is made of: choose how many tones each material gets"""
 
-    bl_idname = "palette_atlas.build_palette"
+    bl_idname = "atlas_hero.build_palette"
     bl_label = "Build Palette"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -199,7 +199,7 @@ class PALETTE_ATLAS_OT_build_palette(bpy.types.Operator):
 
         mat = active_atlas(context) if self.add_to_current else None
         if mat is not None:
-            settings = mat.palette_atlas
+            settings = mat.atlas_hero
             room = settings.grid * settings.grid - len(settings.swatches)
             if total > room:
                 self.report({"ERROR"}, f"The atlas has room for {room} more swatches. Pick a larger grid under Layout")
@@ -207,7 +207,7 @@ class PALETTE_ATLAS_OT_build_palette(bpy.types.Operator):
         else:
             grid = next(g for g in (2, 4, 8, 16) if g * g >= total)
             mat = _create_atlas(context, self.name or "Atlas", grid, max(64, grid * 16))
-            settings = mat.palette_atlas
+            settings = mat.atlas_hero
 
         with atlas.suspend_updates():
             for key, n in counts:
@@ -220,15 +220,15 @@ class PALETTE_ATLAS_OT_build_palette(bpy.types.Operator):
 
 
 for _key, _default in BUILD_COUNTS.items():
-    PALETTE_ATLAS_OT_build_palette.__annotations__["count_" + _key.lower()] = IntProperty(
+    ATLAS_HERO_OT_build_palette.__annotations__["count_" + _key.lower()] = IntProperty(
         name=PRESETS[_key][0], description="Number of tones, dark to light", min=0, max=16, default=_default
     )
 
 
-class PALETTE_ATLAS_OT_change_layout(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_change_layout(_AtlasOperator, bpy.types.Operator):
     """Change the grid, texture size or margin. Mapped faces keep their swatches and shading"""
 
-    bl_idname = "palette_atlas.change_layout"
+    bl_idname = "atlas_hero.change_layout"
     bl_label = "Atlas Layout"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -243,7 +243,7 @@ class PALETTE_ATLAS_OT_change_layout(_AtlasOperator, bpy.types.Operator):
     )
 
     def invoke(self, context, event):
-        settings = active_atlas(context).palette_atlas
+        settings = active_atlas(context).atlas_hero
         self.margin = settings.margin
         if str(settings.grid) in {item[0] for item in GRID_ITEMS}:
             self.grid = str(settings.grid)
@@ -253,7 +253,7 @@ class PALETTE_ATLAS_OT_change_layout(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         grid = int(self.grid)
         resolution = int(self.resolution)
         if not _check_layout(self, grid, resolution, len(settings.swatches)):
@@ -273,10 +273,10 @@ class PALETTE_ATLAS_OT_change_layout(_AtlasOperator, bpy.types.Operator):
 # ---------------------------------------------------------------- swatches
 
 
-class PALETTE_ATLAS_OT_add_swatch(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_add_swatch(_AtlasOperator, bpy.types.Operator):
     """Add a swatch to the atlas"""
 
-    bl_idname = "palette_atlas.add_swatch"
+    bl_idname = "atlas_hero.add_swatch"
     bl_label = "Add Swatch"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -284,7 +284,7 @@ class PALETTE_ATLAS_OT_add_swatch(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         if len(settings.swatches) >= settings.grid * settings.grid:
             self.report({"ERROR"}, "The atlas is full. Pick a larger grid under Layout")
             return {"CANCELLED"}
@@ -295,16 +295,16 @@ class PALETTE_ATLAS_OT_add_swatch(_AtlasOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_remove_swatch(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_remove_swatch(_AtlasOperator, bpy.types.Operator):
     """Remove the active swatch. Faces on later swatches keep their colours"""
 
-    bl_idname = "palette_atlas.remove_swatch"
+    bl_idname = "atlas_hero.remove_swatch"
     bl_label = "Remove Swatch"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         index = settings.active_index
         count = len(settings.swatches)
         if not 0 <= index < count:
@@ -319,10 +319,10 @@ class PALETTE_ATLAS_OT_remove_swatch(_AtlasOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_move_swatch(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_move_swatch(_AtlasOperator, bpy.types.Operator):
     """Move the active swatch in the list. Mapped faces follow"""
 
-    bl_idname = "palette_atlas.move_swatch"
+    bl_idname = "atlas_hero.move_swatch"
     bl_label = "Move Swatch"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -330,7 +330,7 @@ class PALETTE_ATLAS_OT_move_swatch(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         index = settings.active_index
         other = index - 1 if self.direction == "UP" else index + 1
         if not (0 <= index < len(settings.swatches) and 0 <= other < len(settings.swatches)):
@@ -398,7 +398,7 @@ def _close_bmesh(mesh, bm, changed):
 
 def _assign(context, mat, index):
     """Map the target faces onto a swatch. Returns the number of faces mapped."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     edit = context.mode == "EDIT_MESH"
     total = 0
     for obj in _mesh_targets(context):
@@ -418,7 +418,7 @@ def _assign(context, mat, index):
 
 def _auto_parts_object(context, obj, mat, counter, use_angle, angle, use_seam, use_sharp, min_faces):
     """Split one mesh into pieces and give each a swatch. Returns the number of pieces."""
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     mesh = obj.data
     bm = _open_bmesh(mesh)
     faces = [f for f in bm.faces if not f.hide]
@@ -443,10 +443,10 @@ def _is_untextured(obj):
     return not any(m is not None for m in obj.data.materials)
 
 
-class PALETTE_ATLAS_OT_assign(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_assign(_AtlasOperator, bpy.types.Operator):
     """Map faces onto the active swatch: selected faces in Edit Mode, whole selected objects in Object Mode"""
 
-    bl_idname = "palette_atlas.assign"
+    bl_idname = "atlas_hero.assign"
     bl_label = "Assign Swatch"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -455,11 +455,11 @@ class PALETTE_ATLAS_OT_assign(_AtlasOperator, bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         mat = active_atlas(context)
-        return mat is not None and len(mat.palette_atlas.swatches) > 0 and context.mode in {"EDIT_MESH", "OBJECT"}
+        return mat is not None and len(mat.atlas_hero.swatches) > 0 and context.mode in {"EDIT_MESH", "OBJECT"}
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         index = self.index if self.index >= 0 else settings.active_index
         if not 0 <= index < len(settings.swatches):
             return {"CANCELLED"}
@@ -478,13 +478,13 @@ def _bucket_active(context):
         tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
     except (AttributeError, TypeError):
         return False
-    return tool is not None and tool.idname == "palette_atlas.bucket"
+    return tool is not None and tool.idname == "atlas_hero.bucket"
 
 
-class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
     """Make this swatch active. In Edit Mode, also map the selected faces onto it, unless the Paint Bucket is in use"""
 
-    bl_idname = "palette_atlas.swatch_click"
+    bl_idname = "atlas_hero.swatch_click"
     bl_label = "Swatch"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -495,13 +495,13 @@ class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
         mat = active_atlas(context)
         paints = context.mode == "EDIT_MESH" and not _bucket_active(context)
         action = "Click to colour the selected faces" if paints else "Click to make it active"
-        if mat is not None and 0 <= properties.index < len(mat.palette_atlas.swatches):
-            return f"{mat.palette_atlas.swatches[properties.index].name}. {action}"
+        if mat is not None and 0 <= properties.index < len(mat.atlas_hero.swatches):
+            return f"{mat.atlas_hero.swatches[properties.index].name}. {action}"
         return action
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         if not 0 <= self.index < len(settings.swatches):
             return {"CANCELLED"}
         settings.active_index = self.index
@@ -510,10 +510,10 @@ class PALETTE_ATLAS_OT_swatch_click(_AtlasOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_select_faces(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_select_faces(_AtlasOperator, bpy.types.Operator):
     """Select every face mapped to the active swatch"""
 
-    bl_idname = "palette_atlas.select_faces"
+    bl_idname = "atlas_hero.select_faces"
     bl_label = "Select Faces"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -525,7 +525,7 @@ class PALETTE_ATLAS_OT_select_faces(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         target = settings.active_index
         # In vertex or edge select mode, neighbouring faces would light up too.
         context.tool_settings.mesh_select_mode = (False, False, True)
@@ -551,10 +551,10 @@ class PALETTE_ATLAS_OT_select_faces(_AtlasOperator, bpy.types.Operator):
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_pick_swatch(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_pick_swatch(_AtlasOperator, bpy.types.Operator):
     """Make the swatch under the active face the active swatch"""
 
-    bl_idname = "palette_atlas.pick_swatch"
+    bl_idname = "atlas_hero.pick_swatch"
     bl_label = "Pick from Face"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -564,7 +564,7 @@ class PALETTE_ATLAS_OT_pick_swatch(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         obj = context.edit_object
         bm = bmesh.from_edit_mesh(obj.data)
         face = bm.faces.active
@@ -621,10 +621,10 @@ class _ShadeOperator:
         return active_atlas(context) is not None and context.mode in {"EDIT_MESH", "OBJECT"}
 
 
-class PALETTE_ATLAS_OT_auto_shade(_ShadeOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_auto_shade(_ShadeOperator, bpy.types.Operator):
     """Shade every coloured face: lighter facing the light and on raised edges, darker in creases. Objects with no material are given part tones first"""
 
-    bl_idname = "palette_atlas.auto_shade"
+    bl_idname = "atlas_hero.auto_shade"
     bl_label = "Auto Shade"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -682,7 +682,7 @@ class PALETTE_ATLAS_OT_auto_shade(_ShadeOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         objects = _mesh_targets(context)
         if self.color_untextured and len(settings.swatches) > 0:
             counter = [0]
@@ -716,16 +716,16 @@ class PALETTE_ATLAS_OT_auto_shade(_ShadeOperator, bpy.types.Operator):
         return _shade_targets(context, mat, self, shader)
 
 
-class PALETTE_ATLAS_OT_flatten(_ShadeOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_flatten(_ShadeOperator, bpy.types.Operator):
     """Remove shading: put every coloured face back on the base colour of its swatch"""
 
-    bl_idname = "palette_atlas.flatten"
+    bl_idname = "atlas_hero.flatten"
     bl_label = "Flatten"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         return _shade_targets(
             context, mat, self, lambda obj, faces, uv_layer: shade.apply_shades(faces, uv_layer, settings)
         )
@@ -746,10 +746,10 @@ class _PieceOptions:
     use_sharp: BoolProperty(name="Split at Sharp Edges", description="Start a new piece at edges marked sharp", default=False)
 
 
-class PALETTE_ATLAS_OT_auto_parts(_PieceOptions, _AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_auto_parts(_PieceOptions, _AtlasOperator, bpy.types.Operator):
     """Give every piece of the model its own tone from the palette. Pieces that touch get different swatches"""
 
-    bl_idname = "palette_atlas.auto_parts"
+    bl_idname = "atlas_hero.auto_parts"
     bl_label = "Auto Parts"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -763,7 +763,7 @@ class PALETTE_ATLAS_OT_auto_parts(_PieceOptions, _AtlasOperator, bpy.types.Opera
     @classmethod
     def poll(cls, context):
         mat = active_atlas(context)
-        return mat is not None and len(mat.palette_atlas.swatches) > 0 and context.mode in {"EDIT_MESH", "OBJECT"}
+        return mat is not None and len(mat.atlas_hero.swatches) > 0 and context.mode in {"EDIT_MESH", "OBJECT"}
 
     def execute(self, context):
         mat = active_atlas(context)
@@ -780,10 +780,10 @@ class PALETTE_ATLAS_OT_auto_parts(_PieceOptions, _AtlasOperator, bpy.types.Opera
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_select_piece(_PieceOptions, bpy.types.Operator):
+class ATLAS_HERO_OT_select_piece(_PieceOptions, bpy.types.Operator):
     """Grow the selection from the selected faces to the whole plate or rim they belong to"""
 
-    bl_idname = "palette_atlas.select_piece"
+    bl_idname = "atlas_hero.select_piece"
     bl_label = "Select Piece"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -821,10 +821,10 @@ class PALETTE_ATLAS_OT_select_piece(_PieceOptions, bpy.types.Operator):
 # ---------------------------------------------------------------- ramps and checks
 
 
-class PALETTE_ATLAS_OT_ramp(_ShadeOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_ramp(_ShadeOperator, bpy.types.Operator):
     """Shade the coloured faces with a gradient that runs across them in one direction"""
 
-    bl_idname = "palette_atlas.ramp"
+    bl_idname = "atlas_hero.ramp"
     bl_label = "Ramp"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -850,7 +850,7 @@ class PALETTE_ATLAS_OT_ramp(_ShadeOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         atlas.rebuild(mat)
 
         axis = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0))}.get(self.mode, Vector((0, 0, 1)))
@@ -899,10 +899,10 @@ def _view3d(context):
     return region, area.spaces.active.region_3d
 
 
-class PALETTE_ATLAS_OT_ramp_draw(_ShadeOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_ramp_draw(_ShadeOperator, bpy.types.Operator):
     """Drag across the model to shade it: the ramp runs from where you press (shadow) to where you release (light)"""
 
-    bl_idname = "palette_atlas.ramp_draw"
+    bl_idname = "atlas_hero.ramp_draw"
     bl_label = "Draw Ramp"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -1017,7 +1017,7 @@ class PALETTE_ATLAS_OT_ramp_draw(_ShadeOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         region, rv3d = _view3d(context)
         try:
             stroke = [tuple(float(c) for c in pair.split(",")) for pair in self.stroke.split(";") if pair]
@@ -1046,10 +1046,10 @@ class PALETTE_ATLAS_OT_ramp_draw(_ShadeOperator, bpy.types.Operator):
         return _shade_targets(context, mat, self, shader)
 
 
-class PALETTE_ATLAS_OT_find_errors(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_find_errors(_AtlasOperator, bpy.types.Operator):
     """Select faces whose UVs have slipped off their swatch: across two swatches, on an empty cell, or into the margin"""
 
-    bl_idname = "palette_atlas.find_errors"
+    bl_idname = "atlas_hero.find_errors"
     bl_label = "Find Errors"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -1059,7 +1059,7 @@ class PALETTE_ATLAS_OT_find_errors(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         grid = settings.grid
         count = len(settings.swatches)
         inset = atlas.uv_inset(settings)
@@ -1099,10 +1099,10 @@ class PALETTE_ATLAS_OT_find_errors(_AtlasOperator, bpy.types.Operator):
 # ---------------------------------------------------------------- colour edits
 
 
-class PALETTE_ATLAS_OT_adjust_colors(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_adjust_colors(_AtlasOperator, bpy.types.Operator):
     """Shift the hue, saturation, brightness and contrast of swatches. Tune the values in Adjust Last Operation"""
 
-    bl_idname = "palette_atlas.adjust_colors"
+    bl_idname = "atlas_hero.adjust_colors"
     bl_label = "Adjust Colours"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -1121,7 +1121,7 @@ class PALETTE_ATLAS_OT_adjust_colors(_AtlasOperator, bpy.types.Operator):
     contrast: FloatProperty(name="Contrast", min=0.0, max=2.0, default=1.0)
 
     def _indices(self, context, mat):
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         count = len(settings.swatches)
         if self.scope == "ACTIVE":
             return {settings.active_index} if settings.active_index < count else set()
@@ -1135,7 +1135,7 @@ class PALETTE_ATLAS_OT_adjust_colors(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         indices = self._indices(context, mat)
         if not indices:
             self.report({"WARNING"}, "No swatches to adjust")
@@ -1207,10 +1207,10 @@ def _read_variants(settings, data):
         settings.active_variant = live
 
 
-class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHelper):
+class ATLAS_HERO_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHelper):
     """Save the palette to a JSON file, to start another model from it"""
 
-    bl_idname = "palette_atlas.export_json"
+    bl_idname = "atlas_hero.export_json"
     bl_label = "Save Palette"
 
     filename_ext = ".json"
@@ -1222,10 +1222,10 @@ class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHel
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         variants.sync(settings)
         data = {
-            "format": "palette_atlas",
+            "format": "atlas_hero",
             "version": 1,
             "name": mat.name,
             "grid": settings.grid,
@@ -1255,10 +1255,10 @@ class PALETTE_ATLAS_OT_export_json(_AtlasOperator, bpy.types.Operator, ExportHel
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
+class ATLAS_HERO_OT_import_json(bpy.types.Operator, ImportHelper):
     """Create a new atlas from a saved palette file"""
 
-    bl_idname = "palette_atlas.import_json"
+    bl_idname = "atlas_hero.import_json"
     bl_label = "Load Palette"
     bl_options = {"REGISTER", "UNDO"}
 
@@ -1269,7 +1269,7 @@ class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
         try:
             with open(self.filepath, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
-            if data.get("format") != "palette_atlas":
+            if data.get("format") not in ("atlas_hero", *legacy.OLD_FORMATS):
                 raise ValueError("not an Atlas Hero palette file")
             grid = int(data["grid"])
             resolution = int(data["resolution"])
@@ -1281,7 +1281,7 @@ class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
             return {"CANCELLED"}
 
         mat = _create_atlas(context, str(data.get("name") or "Atlas"), grid, resolution)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         with atlas.suspend_updates():
             settings.margin = int(data.get("margin", 2))
             settings.shadow = float(data.get("shadow", 0.5))
@@ -1312,10 +1312,10 @@ class PALETTE_ATLAS_OT_import_json(bpy.types.Operator, ImportHelper):
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_export_textures(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_export_textures(_AtlasOperator, bpy.types.Operator):
     """Write the atlas as PNG texture maps for a game engine"""
 
-    bl_idname = "palette_atlas.export_textures"
+    bl_idname = "atlas_hero.export_textures"
     bl_label = "Export Textures"
 
     directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN"})
@@ -1366,7 +1366,7 @@ class PALETTE_ATLAS_OT_export_textures(_AtlasOperator, bpy.types.Operator):
 
     def execute(self, context):
         mat = active_atlas(context)
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         stem = bpy.path.clean_name(mat.name)
         if settings.variants and self.all_variants:
             variants.ensure_uids(settings)
@@ -1401,71 +1401,71 @@ class PALETTE_ATLAS_OT_export_textures(_AtlasOperator, bpy.types.Operator):
 # ---------------------------------------------------------------- variants
 
 
-class PALETTE_ATLAS_OT_variant_add(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_variant_add(_AtlasOperator, bpy.types.Operator):
     """Add a colour variant that starts as a copy of the current colours. Variants share the swatches, so the model needs no changes"""
 
-    bl_idname = "palette_atlas.variant_add"
+    bl_idname = "atlas_hero.variant_add"
     bl_label = "New Variant"
     bl_options = {"REGISTER", "UNDO"}
 
     name: StringProperty(name="Name", default="Variant")
 
     def invoke(self, context, event):
-        settings = active_atlas(context).palette_atlas
+        settings = active_atlas(context).atlas_hero
         self.name = variants.unique_name(settings, f"Variant {max(len(settings.variants), 1) + 1}")
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
         mat = active_atlas(context)
-        first = not mat.palette_atlas.variants
+        first = not mat.atlas_hero.variants
         variant = variants.add(mat, self.name)
         if first:
             self.report({"INFO"}, f'Kept the colours so far as "Original". Now editing "{variant.name}"')
         return {"FINISHED"}
 
 
-class PALETTE_ATLAS_OT_variant_remove(_AtlasOperator, bpy.types.Operator):
+class ATLAS_HERO_OT_variant_remove(_AtlasOperator, bpy.types.Operator):
     """Remove the active colour variant. Its colours are lost; the swatches and the model stay"""
 
-    bl_idname = "palette_atlas.variant_remove"
+    bl_idname = "atlas_hero.variant_remove"
     bl_label = "Remove Variant"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
         mat = active_atlas(context)
-        return mat is not None and len(mat.palette_atlas.variants) > 0
+        return mat is not None and len(mat.atlas_hero.variants) > 0
 
     def execute(self, context):
         mat = active_atlas(context)
-        variants.remove(mat, mat.palette_atlas.stored_variant)
+        variants.remove(mat, mat.atlas_hero.stored_variant)
         return {"FINISHED"}
 
 
 classes = (
-    PALETTE_ATLAS_OT_new_atlas,
-    PALETTE_ATLAS_OT_build_palette,
-    PALETTE_ATLAS_OT_change_layout,
-    PALETTE_ATLAS_OT_add_swatch,
-    PALETTE_ATLAS_OT_remove_swatch,
-    PALETTE_ATLAS_OT_move_swatch,
-    PALETTE_ATLAS_OT_assign,
-    PALETTE_ATLAS_OT_swatch_click,
-    PALETTE_ATLAS_OT_select_faces,
-    PALETTE_ATLAS_OT_pick_swatch,
-    PALETTE_ATLAS_OT_auto_shade,
-    PALETTE_ATLAS_OT_flatten,
-    PALETTE_ATLAS_OT_auto_parts,
-    PALETTE_ATLAS_OT_select_piece,
-    PALETTE_ATLAS_OT_ramp,
-    PALETTE_ATLAS_OT_ramp_draw,
-    PALETTE_ATLAS_OT_find_errors,
-    PALETTE_ATLAS_OT_adjust_colors,
-    PALETTE_ATLAS_OT_export_json,
-    PALETTE_ATLAS_OT_import_json,
-    PALETTE_ATLAS_OT_export_textures,
-    PALETTE_ATLAS_OT_variant_add,
-    PALETTE_ATLAS_OT_variant_remove,
+    ATLAS_HERO_OT_new_atlas,
+    ATLAS_HERO_OT_build_palette,
+    ATLAS_HERO_OT_change_layout,
+    ATLAS_HERO_OT_add_swatch,
+    ATLAS_HERO_OT_remove_swatch,
+    ATLAS_HERO_OT_move_swatch,
+    ATLAS_HERO_OT_assign,
+    ATLAS_HERO_OT_swatch_click,
+    ATLAS_HERO_OT_select_faces,
+    ATLAS_HERO_OT_pick_swatch,
+    ATLAS_HERO_OT_auto_shade,
+    ATLAS_HERO_OT_flatten,
+    ATLAS_HERO_OT_auto_parts,
+    ATLAS_HERO_OT_select_piece,
+    ATLAS_HERO_OT_ramp,
+    ATLAS_HERO_OT_ramp_draw,
+    ATLAS_HERO_OT_find_errors,
+    ATLAS_HERO_OT_adjust_colors,
+    ATLAS_HERO_OT_export_json,
+    ATLAS_HERO_OT_import_json,
+    ATLAS_HERO_OT_export_textures,
+    ATLAS_HERO_OT_variant_add,
+    ATLAS_HERO_OT_variant_remove,
 )
 
 

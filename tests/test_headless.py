@@ -8,8 +8,8 @@ import bmesh
 import bpy
 
 sys.path.insert(0, r"D:\AI Development\blender-atlas-plugin")
-import palette_atlas
-from palette_atlas import atlas
+import atlas_hero
+from atlas_hero import atlas
 
 results = []
 
@@ -35,7 +35,7 @@ def pixel(img, x, y):
 
 
 def main():
-    palette_atlas.register()
+    atlas_hero.register()
     tmp = tempfile.mkdtemp(prefix="pa_test_")
     scene = bpy.context.scene
     cube = bpy.data.objects["Cube"]
@@ -43,9 +43,9 @@ def main():
     cube.select_set(True)
 
     # --- new atlas
-    r = bpy.ops.palette_atlas.new_atlas(name="TestAtlas", grid="8", resolution="128")
-    mat = scene.palette_atlas_material
-    s = mat.palette_atlas
+    r = bpy.ops.atlas_hero.new_atlas(name="TestAtlas", grid="8", resolution="128")
+    mat = scene.atlas_hero_material
+    s = mat.atlas_hero
     check("new atlas", r == {"FINISHED"} and mat is not None and len(s.swatches) == 8)
     check("images created", s.base_image and s.pbr_image and s.base_image.size[0] == 128)
     check("images packed", bool(s.base_image.packed_file) and bool(s.pbr_image.packed_file))
@@ -76,7 +76,7 @@ def main():
     check("colour change updates image", px[0] > 0.99 and px[1] < 0.01, str(px))
 
     # --- assign whole object
-    r = bpy.ops.palette_atlas.assign(index=2)
+    r = bpy.ops.atlas_hero.assign(index=2)
     cells = face_cells(cube, 8)
     check("object assign", r == {"FINISHED"} and set(cells) == {2}, str(cells))
     check("material slot added", cube.data.materials[-1] == mat and all(p.material_index == len(cube.data.materials) - 1 for p in cube.data.polygons))
@@ -94,7 +94,7 @@ def main():
         f.select_set(f.index < 2)
     bm.faces.active = bm.faces[0]
     bmesh.update_edit_mesh(cube.data)
-    r = bpy.ops.palette_atlas.swatch_click(index=5)
+    r = bpy.ops.atlas_hero.swatch_click(index=5)
     check("swatch click sets active", s.active_index == 5)
     bpy.ops.object.mode_set(mode="OBJECT")
     cells = face_cells(cube, 8)
@@ -103,10 +103,10 @@ def main():
     # --- pick and select
     bpy.ops.object.mode_set(mode="EDIT")
     s.active_index = 0
-    r = bpy.ops.palette_atlas.pick_swatch()
+    r = bpy.ops.atlas_hero.pick_swatch()
     check("pick swatch", r == {"FINISHED"} and s.active_index == 5, str(s.active_index))
     s.active_index = 2
-    bpy.ops.palette_atlas.select_faces()
+    bpy.ops.atlas_hero.select_faces()
     bm = bmesh.from_edit_mesh(cube.data)
     sel = [f.index for f in bm.faces if f.select]
     check("select faces", sel == [2, 3, 4, 5], str(sel))
@@ -115,57 +115,57 @@ def main():
     # --- remove swatch 0: names follow faces
     name2, name5 = s.swatches[2].name, s.swatches[5].name
     s.active_index = 0
-    bpy.ops.palette_atlas.remove_swatch()
+    bpy.ops.atlas_hero.remove_swatch()
     cells = face_cells(cube, 8)
     check("remove remaps", cells[:2] == [4, 4] and set(cells[2:]) == {1} and s.swatches[1].name == name2 and s.swatches[4].name == name5, str(cells))
 
     # --- remove while mesh is in edit mode
     bpy.ops.object.mode_set(mode="EDIT")
     s.active_index = 0
-    bpy.ops.palette_atlas.remove_swatch()
+    bpy.ops.atlas_hero.remove_swatch()
     bpy.ops.object.mode_set(mode="OBJECT")
     cells = face_cells(cube, 8)
     check("remove remaps in edit mode", cells[:2] == [3, 3] and set(cells[2:]) == {0}, str(cells))
 
     # --- move
     s.active_index = 0
-    bpy.ops.palette_atlas.move_swatch(direction="DOWN")
+    bpy.ops.atlas_hero.move_swatch(direction="DOWN")
     cells = face_cells(cube, 8)
     check("move remaps", set(cells[2:]) == {1} and s.swatches[1].name == name2 and s.active_index == 1, str(cells))
 
     # --- layout change
-    r = bpy.ops.palette_atlas.change_layout(grid="4", resolution="64")
+    r = bpy.ops.atlas_hero.change_layout(grid="4", resolution="64")
     cells = face_cells(cube, 4)
     check("layout change", r == {"FINISHED"} and s.grid == 4 and cells[:2] == [3, 3] and set(cells[2:]) == {1}, str(cells))
     check("image resized", s.base_image.size[0] == 64 and mat.node_tree.nodes[atlas.BASE_NODE].image == s.base_image)
     r = None
     try:
-        r = bpy.ops.palette_atlas.change_layout(grid="2", resolution="64")
+        r = bpy.ops.atlas_hero.change_layout(grid="2", resolution="64")
     except RuntimeError as e:
         r = "error"
     check("layout too small rejected", r in ("error", {"CANCELLED"}) and s.grid == 4, str(r))
 
     # --- add
     n = len(s.swatches)
-    bpy.ops.palette_atlas.add_swatch(preset="GOLD")
+    bpy.ops.atlas_hero.add_swatch(preset="GOLD")
     check("add swatch", len(s.swatches) == n + 1 and s.swatches[-1].metallic == 1.0 and s.active_index == n)
 
     # --- json round trip
     jpath = os.path.join(tmp, "pal.json")
-    bpy.ops.palette_atlas.export_json(filepath=jpath)
+    bpy.ops.atlas_hero.export_json(filepath=jpath)
     data = json.load(open(jpath))
-    check("json export", data["format"] == "palette_atlas" and len(data["swatches"]) == len(s.swatches))
-    bpy.ops.palette_atlas.import_json(filepath=jpath)
-    mat2 = scene.palette_atlas_material
-    s2 = mat2.palette_atlas
+    check("json export", data["format"] == "atlas_hero" and len(data["swatches"]) == len(s.swatches))
+    bpy.ops.atlas_hero.import_json(filepath=jpath)
+    mat2 = scene.atlas_hero_material
+    s2 = mat2.atlas_hero
     same = all(a.name == b.name and abs(a.roughness - b.roughness) < 1e-5 and all(abs(x - y) < 1e-5 for x, y in zip(a.color, b.color)) for a, b in zip(s.swatches, s2.swatches))
     check("json import", mat2 != mat and s2.grid == 4 and len(s2.swatches) == len(s.swatches) and same and s2.base_image is not None)
-    scene.palette_atlas_material = mat
+    scene.atlas_hero_material = mat
 
     # --- texture export
     for preset, names in (("GENERIC", ["BaseColor", "Emission", "Roughness", "Metallic"]), ("UNITY", ["BaseColor", "Emission", "MetallicSmoothness"]), ("UNREAL", ["BaseColor", "Emission", "ORM"])):
         d = os.path.join(tmp, preset)
-        bpy.ops.palette_atlas.export_textures(directory=d, preset=preset)
+        bpy.ops.atlas_hero.export_textures(directory=d, preset=preset)
         missing = [n for n in names if not os.path.isfile(os.path.join(d, f"TestAtlas_{n}.png"))]
         check(f"export {preset}", not missing, str(missing))
     img = bpy.data.images.load(os.path.join(tmp, "UNREAL", "TestAtlas_ORM.png"))
@@ -174,7 +174,7 @@ def main():
     sw = s.swatches[1]
     px = pixel(img, 16 + 8, 64 - 8)
     check("ORM values", abs(px[0] - 1.0) < 0.01 and abs(px[1] - sw.roughness) < 0.01 and abs(px[2] - sw.metallic) < 0.01, f"{px} vs r{sw.roughness} m{sw.metallic}")
-    check("no leaked export images", not any(i.name.startswith("_palette_atlas_export") for i in bpy.data.images))
+    check("no leaked export images", not any(i.name.startswith("_atlas_hero_export") for i in bpy.data.images))
 
     # --- ramps and shading (grid 4, res 64, margin 2 at this point: 16 px cells)
     import numpy as np
@@ -199,7 +199,7 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, location=(5, 0, 0))
     ball = bpy.context.active_object
-    bpy.ops.palette_atlas.assign(index=2)
+    bpy.ops.atlas_hero.assign(index=2)
     uvl = ball.data.uv_layers.active.data
     flat_u = atlas.shade_to_u(s, 2, 0.5)
     check("new faces mapped flat", all(abs(d.uv[0] - flat_u) < 1e-6 for d in uvl))
@@ -212,7 +212,7 @@ def main():
             acc.setdefault(loop.vertex_index, []).append((d.uv[0] - lo) / (hi - lo))
         return {k: sum(v) / len(v) for k, v in acc.items()}
 
-    r = bpy.ops.palette_atlas.auto_shade(direction=1.0, edges=0.0, occlusion=0.0)
+    r = bpy.ops.atlas_hero.auto_shade(direction=1.0, edges=0.0, occlusion=0.0)
     t = shade_of(ball.data, 2)
     zs = {v.index: v.co.z for v in ball.data.vertices}
     top, bottom = max(zs, key=zs.get), min(zs, key=zs.get)
@@ -224,8 +224,8 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.mesh.primitive_cube_add(location=(10, 0, 0))
     box = bpy.context.active_object
-    bpy.ops.palette_atlas.assign(index=1)
-    bpy.ops.palette_atlas.auto_shade(direction=0.0, edges=1.0, occlusion=0.0)
+    bpy.ops.atlas_hero.assign(index=1)
+    bpy.ops.atlas_hero.auto_shade(direction=0.0, edges=1.0, occlusion=0.0)
     t = shade_of(box.data, 1)
     check("edges: convex corners lighten", all(x > 0.7 for x in t.values()), str([round(x, 2) for x in t.values()]))
 
@@ -234,8 +234,8 @@ def main():
     floor = bpy.context.active_object
     box.select_set(True)
     bpy.context.view_layer.objects.active = box
-    bpy.ops.palette_atlas.assign(index=1)
-    bpy.ops.palette_atlas.auto_shade(direction=0.0, edges=0.0, occlusion=1.0, distance=0.2)
+    bpy.ops.atlas_hero.assign(index=1)
+    bpy.ops.atlas_hero.auto_shade(direction=0.0, edges=0.0, occlusion=1.0, distance=0.2)
     t = shade_of(box.data, 1)
     zs = {v.index: v.co.z for v in box.data.vertices}
     lows = [t[i] for i in zs if zs[i] < 0]
@@ -248,25 +248,25 @@ def main():
     ball.select_set(True)
     bpy.context.view_layer.objects.active = ball
     before = shade_of(ball.data, 2)
-    bpy.ops.palette_atlas.assign(index=3)
+    bpy.ops.atlas_hero.assign(index=3)
     after = shade_of(ball.data, 3)
     check("recolour keeps shading", set(face_cells(ball, 4)) == {3} and all(abs(before[k] - after[k]) < 1e-4 for k in before))
-    bpy.ops.palette_atlas.change_layout(grid="8", resolution="256", margin=4)
+    bpy.ops.atlas_hero.change_layout(grid="8", resolution="256", margin=4)
     after = shade_of(ball.data, 3)
     check("layout change keeps shading", s.grid == 8 and s.margin == 4 and set(face_cells(ball, 8)) == {3} and all(abs(before[k] - after[k]) < 1e-4 for k in before), f"{max(abs(before[k] - after[k]) for k in before):.5f}")
-    bpy.ops.palette_atlas.change_layout(grid="8", resolution="128", margin=2)
+    bpy.ops.atlas_hero.change_layout(grid="8", resolution="128", margin=2)
     after = shade_of(ball.data, 3)
     check("resolution change keeps shading", all(abs(before[k] - after[k]) < 1e-4 for k in before))
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    r = bpy.ops.palette_atlas.auto_shade()
+    r = bpy.ops.atlas_hero.auto_shade()
     bpy.ops.object.mode_set(mode="OBJECT")
     t = shade_of(ball.data, 3)
     check("auto shade in edit mode", r == {"FINISHED"} and len({round(x, 3) for x in t.values()}) > 3)
-    bpy.ops.palette_atlas.flatten()
+    bpy.ops.atlas_hero.flatten()
     t = shade_of(ball.data, 3)
     check("flatten", all(abs(x - 0.5) < 1e-6 for x in t.values()))
-    bpy.ops.palette_atlas.change_layout(grid="4", resolution="64", margin=2)
+    bpy.ops.atlas_hero.change_layout(grid="4", resolution="64", margin=2)
 
     # --- pieces
     import math
@@ -287,21 +287,21 @@ def main():
     a.select_set(True)
     bpy.context.view_layer.objects.active = a
     bpy.ops.object.join()
-    r = bpy.ops.palette_atlas.auto_parts()
+    r = bpy.ops.atlas_hero.auto_parts()
     cells = face_cells(a, 4)
     check("auto parts: loose parts", r == {"FINISHED"} and len(set(cells[:6])) == 1 and len(set(cells[6:])) == 1 and cells[0] != cells[6], str(cells))
     check("auto parts maps flat", all(abs(d.uv[0] - atlas.shade_to_u(s, atlas.cell_index(4, d.uv[0], d.uv[1]), 0.5)) < 1e-6 for d in a.data.uv_layers.active.data))
 
     # by angle on a cube -> six pieces, touching faces differ
     c = fresh("primitive_cube_add", 30)
-    bpy.ops.palette_atlas.auto_parts(use_angle=True, angle=math.radians(45))
+    bpy.ops.atlas_hero.auto_parts(use_angle=True, angle=math.radians(45))
     cells = face_cells(c, 4)
     bm = bmesh.new()
     bm.from_mesh(c.data)
     clash = [e.index for e in bm.edges if cells[e.link_faces[0].index] == cells[e.link_faces[1].index]]
     bm.free()
     check("auto parts: angle split, neighbours differ", not clash and len(set(cells)) >= 3, f"{cells} clash {clash}")
-    bpy.ops.palette_atlas.auto_parts(use_angle=True, angle=math.radians(45), min_faces=7)
+    bpy.ops.atlas_hero.auto_parts(use_angle=True, angle=math.radians(45), min_faces=7)
     cells = face_cells(c, 4)
     check("auto parts: small pieces merge", len(set(cells)) == 1, str(cells))
 
@@ -317,25 +317,25 @@ def main():
             e.select = False
     bm.faces[0].select_set(True)
     bmesh.update_edit_mesh(c2.data)
-    bpy.ops.palette_atlas.select_piece()
+    bpy.ops.atlas_hero.select_piece()
     bm = bmesh.from_edit_mesh(c2.data)
     n1 = sum(f.select for f in bm.faces)
-    bpy.ops.palette_atlas.select_piece(use_angle=False)
+    bpy.ops.atlas_hero.select_piece(use_angle=False)
     bm = bmesh.from_edit_mesh(c2.data)
     n2 = sum(f.select for f in bm.faces)
     check("select piece", n1 == 1 and n2 == 6, f"{n1} {n2}")
 
     # find errors: push one face across two swatches
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.palette_atlas.assign(index=0)
-    r = bpy.ops.palette_atlas.find_errors()
+    bpy.ops.atlas_hero.assign(index=0)
+    r = bpy.ops.atlas_hero.find_errors()
     bm = bmesh.from_edit_mesh(c2.data)
     none = sum(f.select for f in bm.faces)
     bm.faces.ensure_lookup_table()
     uvl = bm.loops.layers.uv.active
     bm.faces[3].loops[0][uvl].uv.x += 0.25
     bmesh.update_edit_mesh(c2.data)
-    bpy.ops.palette_atlas.find_errors()
+    bpy.ops.atlas_hero.find_errors()
     bm = bmesh.from_edit_mesh(c2.data)
     bm.faces.ensure_lookup_table()
     bad = [f.index for f in bm.faces if f.select]
@@ -344,15 +344,15 @@ def main():
 
     # ramp bottom to top
     sp = fresh("primitive_uv_sphere_add", 40)
-    bpy.ops.palette_atlas.assign(index=1)
-    r = bpy.ops.palette_atlas.ramp(mode="Z")
+    bpy.ops.atlas_hero.assign(index=1)
+    r = bpy.ops.atlas_hero.ramp(mode="Z")
     t = shade_of(sp.data, 1)
     zs = {v.index: v.co.z for v in sp.data.vertices}
     check("ramp Z", r == {"FINISHED"} and t[max(zs, key=zs.get)] > 0.99 and t[min(zs, key=zs.get)] < 0.01)
-    bpy.ops.palette_atlas.ramp(mode="RADIAL", start=1.0, end=0.0)
+    bpy.ops.atlas_hero.ramp(mode="RADIAL", start=1.0, end=0.0)
     t = shade_of(sp.data, 1)
     check("ramp radial on sphere is uniform", max(t.values()) - min(t.values()) < 0.01 and abs(max(t.values()) - 1.0) < 0.01, f"{min(t.values()):.3f} {max(t.values()):.3f}")
-    bpy.ops.palette_atlas.ramp(mode="X", start=0.2, end=0.8)
+    bpy.ops.atlas_hero.ramp(mode="X", start=0.2, end=0.8)
     t = shade_of(sp.data, 1)
     check("ramp start/end", abs(min(t.values()) - 0.2) < 0.01 and abs(max(t.values()) - 0.8) < 0.01, f"{min(t.values()):.2f} {max(t.values()):.2f}")
 
@@ -360,14 +360,14 @@ def main():
     s.swatches[1].color = (0.5, 0.25, 0.1)
     other = s.swatches[2].color[:]
     s.active_index = 1
-    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", brightness=0.5)
+    bpy.ops.atlas_hero.adjust_colors(scope="ACTIVE", brightness=0.5)
     v_before = max(float(x) for x in atlas.linear_to_srgb(np.array((0.5, 0.25, 0.1))))
     v_after = max(float(x) for x in atlas.linear_to_srgb(np.array(s.swatches[1].color[:])))
     check("adjust: brightness on active only", abs(v_after - 0.5 * v_before) < 0.01 and s.swatches[2].color[:] == other, f"{v_before:.3f} {v_after:.3f}")
-    bpy.ops.palette_atlas.adjust_colors(scope="USED", saturation=0.0)
+    bpy.ops.atlas_hero.adjust_colors(scope="USED", saturation=0.0)
     c1 = s.swatches[1].color[:]
     check("adjust: used by selection", abs(c1[0] - c1[1]) < 1e-4 and abs(c1[1] - c1[2]) < 1e-4 and s.swatches[2].color[:] == other, str(c1))
-    bpy.ops.palette_atlas.adjust_colors(scope="ALL", hue=0.0, saturation=1.0, brightness=1.0, contrast=1.0)
+    bpy.ops.atlas_hero.adjust_colors(scope="ALL", hue=0.0, saturation=1.0, brightness=1.0, contrast=1.0)
     check("adjust: identity", all(abs(x - y) < 1e-4 for x, y in zip(s.swatches[2].color[:], other)))
 
     # one click: untextured object is coloured then shaded; textured object is left alone
@@ -378,13 +378,13 @@ def main():
     u2.data.materials.clear()
     u2.data.materials.append(keep)
     u1.select_set(True)
-    r = bpy.ops.palette_atlas.auto_shade()
+    r = bpy.ops.atlas_hero.auto_shade()
     t_all = [d.uv[0] for d in u1.data.uv_layers.active.data]
     check("one click colours and shades untextured", r == {"FINISHED"} and u1.data.materials[0] == mat and len(set(face_cells(u1, 4))) >= 2 and len({round(x, 3) for x in t_all}) > 5, str(set(face_cells(u1, 4))))
     check("one click leaves textured objects", list(u2.data.materials) == [keep])
 
     # --- drawn ramp maths
-    from palette_atlas import shade as shade_mod
+    from atlas_hero import shade as shade_mod
     t = shade_mod.stroke_values([(0, 0), (50, 30), (100, -20), (-40, 5), (300, 0)], [(0, 0), (40, 90), (100, 0)], True)
     check("two point projection", all(abs(a - b) < 1e-6 for a, b in zip(t, [0.0, 0.5, 1.0, 0.0, 1.0])), str(list(t)))
     # L-shaped stroke, 100 along x then 100 up y
@@ -394,42 +394,42 @@ def main():
     check("degenerate stroke is safe", list(t) == [0.0])
 
     # --- build palette
-    before_mat = scene.palette_atlas_material
-    r = bpy.ops.palette_atlas.build_palette(name="Built", count_steel=3, count_gold=1, count_leather=2, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=1, count_glass=0)
-    built = scene.palette_atlas_material
-    bs = built.palette_atlas
+    before_mat = scene.atlas_hero_material
+    r = bpy.ops.atlas_hero.build_palette(name="Built", count_steel=3, count_gold=1, count_leather=2, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=1, count_glass=0)
+    built = scene.atlas_hero_material
+    bs = built.atlas_hero
     names = [w.name for w in bs.swatches]
     lum3 = [sum(w.color[:]) for w in bs.swatches[:3]]
     check("build palette", r == {"FINISHED"} and built != before_mat and names == ["Steel 1", "Steel 2", "Steel 3", "Gold", "Leather 1", "Leather 2", "Glow"], str(names))
     check("build palette: grid fits, tones dark to light", bs.grid == 4 and bs.resolution == 64 and lum3[0] < lum3[1] < lum3[2] and bs.swatches[0].metallic == 1.0 and bs.swatches[6].emission == 1.0, f"{bs.grid} {lum3}")
     check("build palette: middle tone is the preset", all(abs(a - b) < 1e-3 for a, b in zip(bs.swatches[1].color[:], (0.56, 0.57, 0.58))))
-    r = bpy.ops.palette_atlas.build_palette(add_to_current=True, count_steel=0, count_gold=0, count_leather=0, count_wood=2, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
-    check("build palette: add to current", scene.palette_atlas_material == built and len(bs.swatches) == 9 and bs.swatches[8].name == "Wood 2")
+    r = bpy.ops.atlas_hero.build_palette(add_to_current=True, count_steel=0, count_gold=0, count_leather=0, count_wood=2, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+    check("build palette: add to current", scene.atlas_hero_material == built and len(bs.swatches) == 9 and bs.swatches[8].name == "Wood 2")
     try:
-        r = bpy.ops.palette_atlas.build_palette(add_to_current=True, count_steel=16, count_gold=0, count_leather=0, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+        r = bpy.ops.atlas_hero.build_palette(add_to_current=True, count_steel=16, count_gold=0, count_leather=0, count_wood=0, count_cloth=0, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
     except RuntimeError:
         r = "error"
     check("build palette: full atlas rejected", r in ("error", {"CANCELLED"}) and len(bs.swatches) == 9, str(r))
-    r = bpy.ops.palette_atlas.build_palette(name="Big", count_steel=16, count_gold=16, count_leather=16, count_wood=16, count_cloth=16, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
-    check("build palette: large palette picks 16 grid", scene.palette_atlas_material.palette_atlas.grid == 16 and len(scene.palette_atlas_material.palette_atlas.swatches) == 80)
+    r = bpy.ops.atlas_hero.build_palette(name="Big", count_steel=16, count_gold=16, count_leather=16, count_wood=16, count_cloth=16, count_skin=0, count_stone=0, count_glow=0, count_glass=0)
+    check("build palette: large palette picks 16 grid", scene.atlas_hero_material.atlas_hero.grid == 16 and len(scene.atlas_hero_material.atlas_hero.swatches) == 80)
     # --- swatch groups and gradient tiles
     groups = [w.group for w in bs.swatches]
     check("build palette sets groups", groups == ["Metal", "Metal", "Metal", "Metal", "Leather", "Leather", "Glow", "Wood", "Wood"], str(groups))
     gpath = os.path.join(tmp, "groups.json")
-    scene.palette_atlas_material = built
-    bpy.ops.palette_atlas.export_json(filepath=gpath)
-    bpy.ops.palette_atlas.import_json(filepath=gpath)
-    check("groups survive save and load", [w.group for w in scene.palette_atlas_material.palette_atlas.swatches] == groups)
-    bpy.ops.palette_atlas.add_swatch(preset="CLOTH")
-    check("added preset swatch gets its group", scene.palette_atlas_material.palette_atlas.swatches[-1].group == "Cloth")
-    from palette_atlas import icons as icons_mod
+    scene.atlas_hero_material = built
+    bpy.ops.atlas_hero.export_json(filepath=gpath)
+    bpy.ops.atlas_hero.import_json(filepath=gpath)
+    check("groups survive save and load", [w.group for w in scene.atlas_hero_material.atlas_hero.swatches] == groups)
+    bpy.ops.atlas_hero.add_swatch(preset="CLOTH")
+    check("added preset swatch gets its group", scene.atlas_hero_material.atlas_hero.swatches[-1].group == "Cloth")
+    from atlas_hero import icons as icons_mod
     id1 = icons_mod.ramp_icon(bs.swatches[0], bs)
     id2 = icons_mod.ramp_icon(bs.swatches[0], bs)
     id3 = icons_mod.ramp_icon(bs.swatches[4], bs)
     # Preview icons do not exist without a window, so only the call itself is checked in background mode.
     check("gradient tile icons are cached by value", (id1 == id2 == id3 == 0) if bpy.app.background else (id1 == id2 and id1 != id3 and id1 > 0), f"{id1} {id2} {id3}")
     # --- custom gradient per swatch (Built atlas: grid 4, res 64 -> 16 px cells, margin 2)
-    scene.palette_atlas_material = built
+    scene.atlas_hero_material = built
     cw = bs.swatches[0]
     yy = 64 - 8
     auto_left, auto_right = pixel(bs.base_image, 2, yy), pixel(bs.base_image, 13, yy)
@@ -446,21 +446,21 @@ def main():
     check("atlas sliders leave custom swatches alone", pixel(bs.base_image, 2, yy) == left and pixel(bs.base_image, 16 + 2, yy) != other_left)
     bs.shadow = 0.5
     bs.active_index = 0
-    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", hue=0.5)
+    bpy.ops.atlas_hero.adjust_colors(scope="ACTIVE", hue=0.5)
     check("adjust colours shifts custom ends too", cw.shadow_color[0] < 0.01 and cw.shadow_color[1] > 0.99 and cw.shadow_color[2] > 0.99, str(cw.shadow_color[:]))
-    bpy.ops.palette_atlas.adjust_colors(scope="ACTIVE", hue=0.5)
+    bpy.ops.atlas_hero.adjust_colors(scope="ACTIVE", hue=0.5)
     cpath = os.path.join(tmp, "custom.json")
-    bpy.ops.palette_atlas.export_json(filepath=cpath)
+    bpy.ops.atlas_hero.export_json(filepath=cpath)
     saved = json.load(open(cpath))["swatches"]
-    bpy.ops.palette_atlas.import_json(filepath=cpath)
-    lw = scene.palette_atlas_material.palette_atlas.swatches
+    bpy.ops.atlas_hero.import_json(filepath=cpath)
+    lw = scene.atlas_hero_material.atlas_hero.swatches
     check("custom gradient survives save and load", "shadow_color" in saved[0] and "shadow_color" not in saved[1] and lw[0].use_custom_ramp and lw[0].shadow_color[0] > 0.99 and lw[0].shadow_color[1] < 0.01 and not lw[1].use_custom_ramp, str(lw[0].shadow_color[:]))
     cw.use_custom_ramp = False
     check("turning custom off restores automatic", all(abs(a - b) < 0.02 for a, b in zip(pixel(bs.base_image, 2, yy), auto_left)))
-    check("viewport palette is off by default", scene.palette_atlas_show_palette is False)
+    check("viewport palette is off by default", scene.atlas_hero_show_palette is False)
 
     # --- viewport palette layout
-    from palette_atlas import viewport
+    from atlas_hero import viewport
 
     vg = viewport.swatch_groups(bs.swatches)
     lay = viewport.build_layout(vg, 20, 30, 2000, 1.0)
@@ -483,7 +483,7 @@ def main():
     big = viewport.build_layout(vg, 0, 0, 4000, 2.0)
     check("palette follows interface scale", abs((big.tiles[0][2] - big.tiles[0][0]) - 68) < 1e-6)
     check("palette strip runs shadow to light", len(viewport._strip(bs.swatches[1], bs)) == viewport.STEPS and sum(viewport._strip(bs.swatches[1], bs)[0][:3]) < sum(viewport._strip(bs.swatches[1], bs)[-1][:3]))
-    scene.palette_atlas_material = mat
+    scene.atlas_hero_material = mat
 
     # --- colour variants
     import numpy as np
@@ -491,13 +491,13 @@ def main():
     def close(a, b, tol=1e-4):
         return all(abs(x - y) < tol for x, y in zip(a, b))
 
-    bpy.ops.palette_atlas.new_atlas(name="VarAtlas", grid="4", resolution="64")
-    vm = scene.palette_atlas_material
-    vs = vm.palette_atlas
+    bpy.ops.atlas_hero.new_atlas(name="VarAtlas", grid="4", resolution="64")
+    vm = scene.atlas_hero_material
+    vs = vm.atlas_hero
     check("atlas starts without variants", len(vs.variants) == 0)
     orig0 = tuple(vs.swatches[0].color)
     orig_rough = vs.swatches[0].roughness
-    r = bpy.ops.palette_atlas.variant_add(name="Blue")
+    r = bpy.ops.atlas_hero.variant_add(name="Blue")
     check("first variant keeps the original", r == {"FINISHED"} and [v.name for v in vs.variants] == ["Original", "Blue"] and vs.active_variant == 1 and vs.stored_variant == 1)
     check("new variant starts as a copy", close(vs.swatches[0].color, orig0))
     vs.swatches[0].color = (0.0, 0.0, 1.0)
@@ -514,12 +514,12 @@ def main():
     vs.active_variant = 1
     check("choosing the live variant again changes nothing", close(vs.swatches[0].color, (0, 0, 1)))
 
-    bpy.ops.palette_atlas.add_swatch(preset="GOLD")
+    bpy.ops.atlas_hero.add_swatch(preset="GOLD")
     n = len(vs.swatches)
     vs.active_variant = 0
     check("swatch added later is in every variant", len(vs.swatches) == n and vs.swatches[-1].metallic == 1.0 and vs.swatches[-1].name == "Gold")
     vs.active_index = 0
-    bpy.ops.palette_atlas.move_swatch(direction="DOWN")
+    bpy.ops.atlas_hero.move_swatch(direction="DOWN")
     vs.active_variant = 1
     check("variant colours follow a moved swatch", close(vs.swatches[1].color, (0, 0, 1)) and not close(vs.swatches[0].color, (0, 0, 1)))
     uids = [sw.uid for sw in vs.swatches]
@@ -534,7 +534,7 @@ def main():
     check("custom gradient comes back", vs.swatches[2].use_custom_ramp and close(vs.swatches[2].light_color, (1, 0, 1)))
 
     vd = os.path.join(tmp, "variants")
-    r = bpy.ops.palette_atlas.export_textures(directory=vd, preset="GENERIC")
+    r = bpy.ops.atlas_hero.export_textures(directory=vd, preset="GENERIC")
     names = sorted(os.listdir(vd))
     check("export writes a set per variant", r == {"FINISHED"} and len(names) == 8 and "VarAtlas_Original_BaseColor.png" in names and "VarAtlas_Blue_Roughness.png" in names, str(names))
     blue = bpy.data.images.load(os.path.join(vd, "VarAtlas_Blue_BaseColor.png"))
@@ -543,11 +543,11 @@ def main():
     check("exported variants hold their own colours", pb[2] > 0.98 and pb[0] < 0.02 and close(po[:3], expect, 0.02), f"{pb} {po}")
     check("export leaves the live variant alone", vs.stored_variant == 1 and close(vs.swatches[1].color, (0, 0, 1)))
     vd1 = os.path.join(tmp, "variant_single")
-    bpy.ops.palette_atlas.export_textures(directory=vd1, preset="UNREAL", all_variants=False)
+    bpy.ops.atlas_hero.export_textures(directory=vd1, preset="UNREAL", all_variants=False)
     check("export can write only the shown variant", sorted(os.listdir(vd1)) == ["VarAtlas_BaseColor.png", "VarAtlas_Emission.png", "VarAtlas_ORM.png"], str(os.listdir(vd1)))
     vs.variants[0].name = "blue"
     try:
-        bpy.ops.palette_atlas.export_textures(directory=os.path.join(tmp, "variant_clash"), preset="GENERIC")
+        bpy.ops.atlas_hero.export_textures(directory=os.path.join(tmp, "variant_clash"), preset="GENERIC")
         refused = False
     except RuntimeError as err:
         refused = "same file names" in str(err)
@@ -555,41 +555,74 @@ def main():
     vs.variants[0].name = "Original"
 
     vpath = os.path.join(tmp, "variants.json")
-    bpy.ops.palette_atlas.export_json(filepath=vpath)
+    bpy.ops.atlas_hero.export_json(filepath=vpath)
     vdata = json.load(open(vpath))
     check("palette file holds variants", [v["name"] for v in vdata.get("variants", [])] == ["Original", "Blue"] and vdata["active_variant"] == 1 and len(vdata["variants"][0]["swatches"]) == len(vs.swatches))
-    bpy.ops.palette_atlas.import_json(filepath=vpath)
-    s3 = scene.palette_atlas_material.palette_atlas
+    bpy.ops.atlas_hero.import_json(filepath=vpath)
+    s3 = scene.atlas_hero_material.atlas_hero
     ok = len(s3.variants) == 2 and s3.active_variant == 1 and s3.stored_variant == 1 and close(s3.swatches[1].color, (0, 0, 1)) and s3.swatches[2].use_custom_ramp
     s3.active_variant = 0
     ok = ok and close(s3.swatches[1].color, orig0) and not s3.swatches[2].use_custom_ramp and abs(s3.shadow - 0.5) < 1e-5
     s3.active_variant = 1
     ok = ok and close(s3.swatches[1].color, (0, 0, 1)) and close(s3.swatches[2].light_color, (1, 0, 1)) and abs(s3.shadow - 0.9) < 1e-5
     check("palette file round trip keeps variants", ok)
-    scene.palette_atlas_material = vm
+    # --- files and palettes saved under the old name
+    from atlas_hero import legacy, variants
+    vdata["format"] = "palette_atlas"
+    opath = os.path.join(tmp, "old_format.json")
+    json.dump(vdata, open(opath, "w"))
+    before = len(bpy.data.materials)
+    bpy.ops.atlas_hero.import_json(filepath=opath)
+    check("palette file saved under the old name still loads", len(bpy.data.materials) == before + 1)
+    src = scene.atlas_hero_material
+    old_mat = bpy.data.materials.new("OldName")
+    with atlas.suspend_updates(), variants._Busy():
+        legacy._copy(src.atlas_hero, old_mat.palette_atlas)
+    scene.atlas_hero_material = None
+    scene.palette_atlas_material = old_mat
+    scene.property_unset("atlas_hero_show_palette")
+    scene.palette_atlas_show_palette = True
+    copied = legacy.migrate()
+    a, b = src.atlas_hero, old_mat.atlas_hero
+    same = (
+        b.is_atlas and b.grid == a.grid and b.resolution == a.resolution and b.base_image == a.base_image
+        and len(b.swatches) == len(a.swatches) and len(b.variants) == len(a.variants) == 2
+        and b.active_variant == a.active_variant and b.stored_variant == a.stored_variant
+        and all(close(x.color, y.color) and x.uid == y.uid and x.name == y.name for x, y in zip(a.swatches, b.swatches))
+        and all(len(x.values) == len(y.values) and close(x.values[1].color, y.values[1].color) for x, y in zip(a.variants, b.variants))
+    )
+    check("atlas saved under the old name is converted", copied == 1 and same, str(copied))
+    check("old scene settings are converted", scene.atlas_hero_material == old_mat and scene.atlas_hero_show_palette)
+    check("old data is left in place", old_mat.palette_atlas.is_atlas and len(old_mat.palette_atlas.swatches) == len(a.swatches))
+    old_mat.atlas_hero.swatches[0].name = "Changed"
+    check("conversion runs once", legacy.migrate() == 0 and old_mat.atlas_hero.swatches[0].name == "Changed")
+    scene.atlas_hero_show_palette = False
+    bpy.data.materials.remove(old_mat)
+    bpy.data.materials.remove(src)
+    scene.atlas_hero_material = vm
 
-    bpy.ops.palette_atlas.variant_add(name="Blue")
+    bpy.ops.atlas_hero.variant_add(name="Blue")
     check("variant names stay unique", [v.name for v in vs.variants] == ["Original", "Blue", "Blue 2"] and vs.stored_variant == 2)
-    bpy.ops.palette_atlas.variant_remove()
+    bpy.ops.atlas_hero.variant_remove()
     check("removing a variant shows its neighbour", [v.name for v in vs.variants] == ["Original", "Blue"] and vs.stored_variant == 1 and vs.active_variant == 1 and close(vs.swatches[1].color, (0, 0, 1)))
     vs.active_variant = 0
-    bpy.ops.palette_atlas.variant_remove()
+    bpy.ops.atlas_hero.variant_remove()
     px = pixel(vs.base_image, 16 + 8, 56)
     check("removing the first variant shows the next", [v.name for v in vs.variants] == ["Blue"] and vs.stored_variant == 0 and close(vs.swatches[1].color, (0, 0, 1)) and px[2] > 0.99, str(px))
-    bpy.ops.palette_atlas.variant_remove()
-    check("removing the last variant keeps the colours", len(vs.variants) == 0 and close(vs.swatches[1].color, (0, 0, 1)) and not bpy.ops.palette_atlas.variant_remove.poll())
-    scene.palette_atlas_material = mat
+    bpy.ops.atlas_hero.variant_remove()
+    check("removing the last variant keeps the colours", len(vs.variants) == 0 and close(vs.swatches[1].color, (0, 0, 1)) and not bpy.ops.atlas_hero.variant_remove.poll())
+    scene.atlas_hero_material = mat
 
     # --- paint bucket
     import math
     from mathutils import Vector
-    from palette_atlas import bucket
+    from atlas_hero import bucket
 
     if bpy.context.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.ops.palette_atlas.new_atlas(name="BucketAtlas", grid="4", resolution="64")
-    bm_ = scene.palette_atlas_material
-    bset = bm_.palette_atlas
+    bpy.ops.atlas_hero.new_atlas(name="BucketAtlas", grid="4", resolution="64")
+    bm_ = scene.atlas_hero_material
+    bset = bm_.atlas_hero
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.mesh.primitive_cube_add(size=2.0, location=(20.0, 500.0, 0.0))
     box = bpy.context.active_object
@@ -650,11 +683,11 @@ def main():
     cells = face_cells(box, 4)
     check("bucket works in edit mode", obj_hit == box and etop == top and n == 1 and cells[top] == 3 and cells.count(1) == 5, str(cells))
     check("edit mode ignores meshes not being edited", blocked is None)
-    check("bucket tool and settings registered", hasattr(scene, "palette_atlas_fill") and scene.palette_atlas_fill == "PIECE" and hasattr(bpy.ops.palette_atlas, "bucket_toggle"))
+    check("bucket tool and settings registered", hasattr(scene, "atlas_hero_fill") and scene.atlas_hero_fill == "PIECE" and hasattr(bpy.ops.atlas_hero, "bucket_toggle"))
     bpy.ops.object.select_all(action="DESELECT")
     cube.select_set(True)
     bpy.context.view_layer.objects.active = cube
-    scene.palette_atlas_material = mat
+    scene.atlas_hero_material = mat
 
     # --- palette at the cursor
     pg = {"Metal": [0, 1, 2], "Cloth": [3, 4, 5, 6, 7]}
@@ -664,11 +697,11 @@ def main():
     corner = viewport.popup_layout(pg, 2, 798, 1200, 800, 1.0)
     check("popup palette stays inside the viewport", corner.bounds[0] >= 0 and corner.bounds[3] <= 800 and corner.bounds[1] >= 0 and corner.bounds[2] <= 1200, str(corner.bounds))
     check("popup palette can be hit", pop.hit(*[(a + b) / 2 for a, b in zip(pop.tiles[4][:2], pop.tiles[4][2:])]) == 4 and pop.hit(5, 5) is None)
-    check("popup operator registered", hasattr(bpy.types, "PALETTE_ATLAS_OT_popup") and not viewport.popup_open())
+    check("popup operator registered", hasattr(bpy.types, "ATLAS_HERO_OT_popup") and not viewport.popup_open())
 
     # every icon named in the panel exists
     icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
-    src = open(r"D:\AI Development\blender-atlas-plugin\palette_atlas\ui.py", encoding="utf-8").read()
+    src = open(r"D:\AI Development\blender-atlas-plugin\atlas_hero\ui.py", encoding="utf-8").read()
     missing = [i for i in re.findall(r'icon="([A-Z_0-9]+)"', src) if i not in icons_ok]
     check("panel icons exist", not missing, str(missing))
 
@@ -677,13 +710,13 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=bpath)
     bpy.ops.wm.open_mainfile(filepath=bpath)
     mat = bpy.data.materials["TestAtlas"]
-    s = mat.palette_atlas
-    check("reload keeps data", s.is_atlas and len(s.swatches) > 0 and bpy.context.scene.palette_atlas_material == mat)
+    s = mat.atlas_hero
+    check("reload keeps data", s.is_atlas and len(s.swatches) > 0 and bpy.context.scene.atlas_hero_material == mat)
     px = pixel(s.base_image, 8, 56)
     check("reload keeps pixels", s.base_image.size[0] == 64 and px[3] > 0.99 and max(px[:3]) > 0.05, str(px))
 
-    palette_atlas.unregister()
-    check("unregister", not hasattr(bpy.types.Material, "palette_atlas"))
+    atlas_hero.unregister()
+    check("unregister", not hasattr(bpy.types.Material, "atlas_hero"))
 
 
 try:

@@ -7,14 +7,14 @@ their UVs onto a swatch, so changing a swatch recolours every face mapped to it.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import atlas, bucket, icons, ops, props, ui, viewport
+from . import atlas, bucket, icons, legacy, ops, props, ui, viewport
 
 
 @persistent
 def _restore_images(_dummy=None):
     """Regenerate atlas images that did not survive a save and reload."""
     for mat in bpy.data.materials:
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         if not settings.is_atlas:
             continue
         base, pbr = settings.base_image, settings.pbr_image
@@ -26,12 +26,13 @@ def _restore_images(_dummy=None):
 def _redraw_after_undo(_scene=None, _dummy=None):
     """Undo and redo put swatch values back without redrawing the textures, so redraw them here."""
     for mat in bpy.data.materials:
-        if mat.palette_atlas.is_atlas:
+        if mat.atlas_hero.is_atlas:
             atlas.rebuild(mat)
 
 
 def register():
     props.register()
+    legacy.register()
     icons.register()
     ops.register()
     bucket.register()
@@ -51,4 +52,5 @@ def unregister():
     bucket.unregister()
     ops.unregister()
     icons.unregister()
+    legacy.unregister()
     props.unregister()

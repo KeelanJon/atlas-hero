@@ -112,9 +112,9 @@ def _anchor(context):
 
 def layout_for(context):
     mat = active_atlas(context)
-    if mat is None or not mat.palette_atlas.swatches:
+    if mat is None or not mat.atlas_hero.swatches:
         return None, None
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     scale = context.preferences.system.ui_scale
     left, bottom = _anchor(context)
     margin = MARGIN * scale
@@ -239,14 +239,14 @@ def draw_palette(lay, settings, hover, scale, opacity=0.9):
         blf.draw(font, swatches[shown].name)
 
 
-class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
-    bl_idname = "PALETTE_ATLAS_GT_palette"
+class ATLAS_HERO_GT_palette(bpy.types.Gizmo):
+    bl_idname = "ATLAS_HERO_GT_palette"
 
     __slots__ = ("hover",)
 
     def setup(self):
         self.hover = -1
-        self.target_set_operator("palette_atlas.swatch_click").index = -1
+        self.target_set_operator("atlas_hero.swatch_click").index = -1
 
     def test_select(self, context, location):
         lay, _settings = layout_for(context)
@@ -254,7 +254,7 @@ class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
         hover = -1 if index is None else index
         if hover != getattr(self, "hover", -1):
             self.hover = hover
-            self.target_set_operator("palette_atlas.swatch_click").index = hover
+            self.target_set_operator("atlas_hero.swatch_click").index = hover
             context.region.tag_redraw()
         # Anywhere on the palette takes the click, so it never falls through to the model behind.
         return -1 if index is None else 0
@@ -267,8 +267,8 @@ class PALETTE_ATLAS_GT_palette(bpy.types.Gizmo):
         draw_palette(lay, settings, hover, context.preferences.system.ui_scale)
 
 
-class PALETTE_ATLAS_GGT_palette(bpy.types.GizmoGroup):
-    bl_idname = "PALETTE_ATLAS_GGT_palette"
+class ATLAS_HERO_GGT_palette(bpy.types.GizmoGroup):
+    bl_idname = "ATLAS_HERO_GGT_palette"
     bl_label = "Atlas Hero Swatches"
     bl_space_type = "VIEW_3D"
     bl_region_type = "WINDOW"
@@ -276,15 +276,15 @@ class PALETTE_ATLAS_GGT_palette(bpy.types.GizmoGroup):
 
     @classmethod
     def poll(cls, context):
-        if not getattr(context.scene, "palette_atlas_show_palette", False):
+        if not getattr(context.scene, "atlas_hero_show_palette", False):
             return False
         if context.mode not in {"OBJECT", "EDIT_MESH"}:
             return False
         mat = active_atlas(context)
-        return mat is not None and len(mat.palette_atlas.swatches) > 0
+        return mat is not None and len(mat.atlas_hero.swatches) > 0
 
     def setup(self, context):
-        self.gizmos.new(PALETTE_ATLAS_GT_palette.bl_idname)
+        self.gizmos.new(ATLAS_HERO_GT_palette.bl_idname)
 
 
 # ---------------------------------------------------------------- palette at the cursor
@@ -304,15 +304,15 @@ def _draw_popup():
     if not _popup or context.region is None or context.region.as_pointer() != _popup["region"]:
         return
     mat = active_atlas(context)
-    if mat is None or not mat.palette_atlas.swatches:
+    if mat is None or not mat.atlas_hero.swatches:
         return
-    draw_palette(_popup["lay"], mat.palette_atlas, _popup["hover"], context.preferences.system.ui_scale, opacity=0.96)
+    draw_palette(_popup["lay"], mat.atlas_hero, _popup["hover"], context.preferences.system.ui_scale, opacity=0.96)
 
 
-class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
+class ATLAS_HERO_OT_popup(bpy.types.Operator):
     """Show the swatches under the mouse. Click a swatch, or hold the key, move to a swatch and let go"""
 
-    bl_idname = "palette_atlas.popup"
+    bl_idname = "atlas_hero.popup"
     bl_label = "Palette at Cursor"
 
     @classmethod
@@ -320,7 +320,7 @@ class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
         mat = active_atlas(context)
         return (
             mat is not None
-            and len(mat.palette_atlas.swatches) > 0
+            and len(mat.atlas_hero.swatches) > 0
             and context.mode in {"OBJECT", "EDIT_MESH"}
             and context.area is not None
             and context.area.type == "VIEW_3D"
@@ -332,7 +332,7 @@ class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
         if _popup:
             return {"CANCELLED"}
         region = context.region
-        settings = active_atlas(context).palette_atlas
+        settings = active_atlas(context).atlas_hero
         self._start = (event.mouse_region_x, event.mouse_region_y)
         self._key = event.type
         self._held = event.value == "PRESS" and event.type not in {"LEFTMOUSE", "RIGHTMOUSE", "MIDDLEMOUSE"}
@@ -353,7 +353,7 @@ class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
         _popup.clear()
         context.region.tag_redraw()
         if index >= 0:
-            bpy.ops.palette_atlas.swatch_click(index=index)
+            bpy.ops.atlas_hero.swatch_click(index=index)
             return {"FINISHED"}
         return {"CANCELLED"}
 
@@ -382,7 +382,7 @@ class PALETTE_ATLAS_OT_popup(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
 
-classes = (PALETTE_ATLAS_GT_palette, PALETTE_ATLAS_GGT_palette, PALETTE_ATLAS_OT_popup)
+classes = (ATLAS_HERO_GT_palette, ATLAS_HERO_GGT_palette, ATLAS_HERO_OT_popup)
 
 
 def register():
@@ -391,7 +391,7 @@ def register():
     keyconfig = bpy.context.window_manager.keyconfigs.addon
     if keyconfig is not None:  # there is none when Blender runs without a window
         keymap = keyconfig.keymaps.new(name="3D View", space_type="VIEW_3D")
-        item = keymap.keymap_items.new(PALETTE_ATLAS_OT_popup.bl_idname, "Q", "PRESS", shift=True)
+        item = keymap.keymap_items.new(ATLAS_HERO_OT_popup.bl_idname, "Q", "PRESS", shift=True)
         _keymaps.append((keymap, item))
 
 

@@ -194,7 +194,7 @@ def rebuild(mat):
     """Regenerate the atlas images from the swatch list and wire the material."""
     if _suspend:
         return
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     maps = channel_maps(settings)
     ones = np.ones_like(maps["alpha"])
 
@@ -213,7 +213,7 @@ def ensure_nodes(mat):
 
     The tree is only rebuilt when the nodes are gone, so manual edits around them survive.
     """
-    settings = mat.palette_atlas
+    settings = mat.atlas_hero
     if mat.node_tree is None:
         mat.use_nodes = True
     tree = mat.node_tree
@@ -265,7 +265,7 @@ def ensure_nodes(mat):
 def save_png(path, rgba, colorspace):
     """Write an (h, w, 4) float array to a PNG file."""
     h, w = rgba.shape[:2]
-    img = bpy.data.images.new("_palette_atlas_export", w, h, alpha=True)
+    img = bpy.data.images.new("_atlas_hero_export", w, h, alpha=True)
     try:
         img.colorspace_settings.name = colorspace
         img.pixels.foreach_set(np.ascontiguousarray(rgba, dtype=np.float32).ravel())

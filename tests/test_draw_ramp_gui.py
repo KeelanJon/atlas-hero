@@ -11,12 +11,12 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Quaternion
 
 sys.path.insert(0, r"D:\AI Development\blender-atlas-plugin")
-import palette_atlas
-from palette_atlas import atlas, shade, ui
+import atlas_hero
+from atlas_hero import atlas, shade, ui
 
 OUT = sys.argv[sys.argv.index("--") + 1]
-ui.PALETTE_ATLAS_PT_main.bl_category = "Item"
-palette_atlas.register()
+ui.ATLAS_HERO_PT_main.bl_category = "Item"
+atlas_hero.register()
 bpy.context.preferences.view.show_splash = False
 
 state = {}
@@ -34,7 +34,7 @@ def report(name, ok, detail=""):
 
 
 def shades(obj, index):
-    s = bpy.context.scene.palette_atlas_material.palette_atlas
+    s = bpy.context.scene.atlas_hero_material.atlas_hero
     lo, hi = atlas.shade_to_u(s, index, 0.0), atlas.shade_to_u(s, index, 1.0)
     out = {}
     for loop, d in zip(obj.data.loops, obj.data.uv_layers.active.data):
@@ -62,10 +62,10 @@ def setup():
     with bpy.context.temp_override(window=win, area=area, region=region):
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj)
-        bpy.ops.palette_atlas.build_palette(name="Draw")
+        bpy.ops.atlas_hero.build_palette(name="Draw")
         bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=1.0)
         state["ball"] = bpy.context.active_object
-        bpy.ops.palette_atlas.assign(index=1)
+        bpy.ops.atlas_hero.assign(index=1)
         space = area.spaces.active
         space.show_region_ui = False
         space.show_region_toolbar = False
@@ -84,7 +84,7 @@ def invoke(mode):
     def run():
         win, area, region = ctx()
         with bpy.context.temp_override(window=win, area=area, region=region):
-            r = bpy.ops.palette_atlas.ramp_draw("INVOKE_DEFAULT", mode=mode)
+            r = bpy.ops.atlas_hero.ramp_draw("INVOKE_DEFAULT", mode=mode)
         report(f"invoke {mode} goes modal", r == {"RUNNING_MODAL"}, str(r))
     return run
 

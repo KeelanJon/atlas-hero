@@ -16,7 +16,7 @@ from . import atlas, variants
 
 def _swatch_changed(self, context):
     mat = self.id_data
-    if isinstance(mat, bpy.types.Material) and mat.palette_atlas.is_atlas:
+    if isinstance(mat, bpy.types.Material) and mat.atlas_hero.is_atlas:
         atlas.rebuild(mat)
 
 
@@ -32,7 +32,7 @@ def _custom_toggled(self, context):
     """The first time a custom gradient is switched on, start it from the automatic one."""
     mat = self.id_data
     if self.use_custom_ramp and not self.ramp_set and isinstance(mat, bpy.types.Material):
-        settings = mat.palette_atlas
+        settings = mat.atlas_hero
         _base, dark, bright = atlas.ramp_ends(self.color, settings.shadow, settings.light)
         with atlas.suspend_updates():
             self.shadow_color = [float(c) for c in atlas.srgb_to_linear(dark)]
@@ -56,7 +56,7 @@ def _atlas_changed(self, context):
         atlas.rebuild(mat)
 
 
-class PaletteAtlasSwatch(bpy.types.PropertyGroup):
+class AtlasHeroSwatch(bpy.types.PropertyGroup):
     name: StringProperty(name="Name", default="Swatch")
     group: StringProperty(
         name="Group", description="Material family this swatch is shown under in the panel, such as Metal or Cloth"
@@ -108,7 +108,7 @@ class PaletteAtlasSwatch(bpy.types.PropertyGroup):
     uid: IntProperty(default=0)
 
 
-class PaletteAtlasVariantSwatch(bpy.types.PropertyGroup):
+class AtlasHeroVariantSwatch(bpy.types.PropertyGroup):
     """One swatch's colour and surface values in a variant."""
 
     uid: IntProperty(default=0)
@@ -123,16 +123,16 @@ class PaletteAtlasVariantSwatch(bpy.types.PropertyGroup):
     ramp_set: BoolProperty(default=False)
 
 
-class PaletteAtlasVariant(bpy.types.PropertyGroup):
+class AtlasHeroVariant(bpy.types.PropertyGroup):
     """A named colouring of the atlas: values for every swatch, plus the Shadow and Light sliders."""
 
     name: StringProperty(name="Name", default="Variant")
-    values: CollectionProperty(type=PaletteAtlasVariantSwatch)
+    values: CollectionProperty(type=AtlasHeroVariantSwatch)
     shadow: FloatProperty(min=0.0, max=1.0, default=0.5)
     light: FloatProperty(min=0.0, max=1.0, default=0.5)
 
 
-class PaletteAtlasSettings(bpy.types.PropertyGroup):
+class AtlasHeroSettings(bpy.types.PropertyGroup):
     is_atlas: BoolProperty(default=False)
     # Grid and resolution change through the Layout operator, which also moves the UVs.
     grid: IntProperty(name="Grid", default=8, min=1)
@@ -163,10 +163,10 @@ class PaletteAtlasSettings(bpy.types.PropertyGroup):
         default=True,
         update=_atlas_changed,
     )
-    swatches: CollectionProperty(type=PaletteAtlasSwatch)
+    swatches: CollectionProperty(type=AtlasHeroSwatch)
     active_index: IntProperty(name="Active Swatch", default=0, min=0, update=_redraw_viewports)
     next_uid: IntProperty(default=1)
-    variants: CollectionProperty(type=PaletteAtlasVariant)
+    variants: CollectionProperty(type=AtlasHeroVariant)
     active_variant: IntProperty(
         name="Active Variant",
         description="Colour variant shown on the model. Swatch edits belong to this variant",
@@ -181,32 +181,32 @@ class PaletteAtlasSettings(bpy.types.PropertyGroup):
 
 
 def _is_atlas_material(self, mat):
-    return mat.palette_atlas.is_atlas
+    return mat.atlas_hero.is_atlas
 
 
 def active_atlas(context):
     """The atlas material chosen in the panel, or None."""
-    mat = getattr(context.scene, "palette_atlas_material", None)
-    if mat is not None and mat.palette_atlas.is_atlas:
+    mat = getattr(context.scene, "atlas_hero_material", None)
+    if mat is not None and mat.atlas_hero.is_atlas:
         return mat
     return None
 
 
-classes = (PaletteAtlasSwatch, PaletteAtlasVariantSwatch, PaletteAtlasVariant, PaletteAtlasSettings)
+classes = (AtlasHeroSwatch, AtlasHeroVariantSwatch, AtlasHeroVariant, AtlasHeroSettings)
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Material.palette_atlas = PointerProperty(type=PaletteAtlasSettings)
-    bpy.types.Scene.palette_atlas_show_palette = BoolProperty(
+    bpy.types.Material.atlas_hero = PointerProperty(type=AtlasHeroSettings)
+    bpy.types.Scene.atlas_hero_show_palette = BoolProperty(
         name="Viewport Palette",
         description="Show the swatches in the 3D viewport, where a click on a swatch picks it "
         "and, in Edit Mode, paints the selected faces",
         default=False,
         update=_redraw_viewports,
     )
-    bpy.types.Scene.palette_atlas_material = PointerProperty(
+    bpy.types.Scene.atlas_hero_material = PointerProperty(
         name="Atlas",
         description="Atlas material to work with",
         type=bpy.types.Material,
@@ -215,8 +215,8 @@ def register():
 
 
 def unregister():
-    del bpy.types.Scene.palette_atlas_material
-    del bpy.types.Scene.palette_atlas_show_palette
-    del bpy.types.Material.palette_atlas
+    del bpy.types.Scene.atlas_hero_material
+    del bpy.types.Scene.atlas_hero_show_palette
+    del bpy.types.Material.atlas_hero
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)
