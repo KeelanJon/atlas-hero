@@ -2,6 +2,7 @@
 
 Run with --enable-event-simulate.
 """
+import os
 import sys
 import traceback
 
@@ -10,7 +11,8 @@ import numpy as np
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Quaternion
 
-sys.path.insert(0, r"D:\AI Development\blender-atlas-plugin")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 import atlas_hero
 from atlas_hero import atlas, shade, ui
 

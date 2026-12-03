@@ -7,7 +7,8 @@ import traceback
 import bmesh
 import bpy
 
-sys.path.insert(0, r"D:\AI Development\blender-atlas-plugin")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 import atlas_hero
 from atlas_hero import atlas
 
@@ -701,7 +702,7 @@ def main():
 
     # every icon named in the panel exists
     icons_ok = set(bpy.types.UILayout.bl_rna.functions["operator"].parameters["icon"].enum_items.keys())
-    src = open(r"D:\AI Development\blender-atlas-plugin\atlas_hero\ui.py", encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "atlas_hero", "ui.py"), encoding="utf-8").read()
     missing = [i for i in re.findall(r'icon="([A-Z_0-9]+)"', src) if i not in icons_ok]
     check("panel icons exist", not missing, str(missing))
 
